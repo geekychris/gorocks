@@ -97,6 +97,19 @@ func (m *DBManager) Status(name string) error {
 	return fmt.Errorf("database %q is not configured or not open", name)
 }
 
+// Names returns the names of all currently open databases, in no
+// particular order.
+func (m *DBManager) Names() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	names := make([]string, 0, len(m.dbs))
+	for name := range m.dbs {
+		names = append(names, name)
+	}
+	return names
+}
+
 // Close closes all database instances
 func (m *DBManager) Close() {
 	m.mu.Lock()
