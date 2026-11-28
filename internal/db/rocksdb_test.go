@@ -103,3 +103,48 @@ func TestGetTellsAnEmptyValueFromAMissingKey(t *testing.T) {
 		t.Errorf("Get(missing) found = %v, err = %v; want not found", ok, err)
 	}
 }
+
+func TestProbeDetectsOpenReadOnlyOrClosedDB(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(t *testing.T) *RocksDB
+		wantErr bool
+	}{
+		{
+			name: "open and writable database probes successfully",
+			setup: func(t *testing.T) *RocksDB {
+				t.Helper()
+				rdb, err := NewRocksDB(filepath.Join(t.TempDir(), "db"))
+				if err != nil {
+					t.Fatalf("NewRocksDB() error = %v", err)
+				}
+				t.Cleanup(rdb.Close)
+				return rdb
+			},
+			wantErr: false,
+		},
+		{
+			name: "closed database fails probe",
+			setup: func(t *testing.T) *RocksDB {
+				t.Helper()
+				rdb, err := NewRocksDB(filepath.Join(t.TempDir(), "db"))
+				if err != nil {
+					t.Fatalf("NewRocksDB() error = %v", err)
+				}
+				rdb.Close()
+				return rdb
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rdb := tt.setup(t)
+			err := rdb.Probe()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Probe() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}

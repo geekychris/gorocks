@@ -2,6 +2,8 @@ package db
 
 import (
 	"fmt"
+	"sync"
+
 	"github.com/linxGnu/grocksdb"
 )
 
@@ -13,9 +15,11 @@ type KeyValuePair struct {
 }
 
 type RocksDB struct {
-	db *grocksdb.DB
-	ro *grocksdb.ReadOptions
-	wo *grocksdb.WriteOptions
+	db     *grocksdb.DB
+	ro     *grocksdb.ReadOptions
+	wo     *grocksdb.WriteOptions
+	mu     sync.RWMutex
+	closed bool
 }
 
 func NewRocksDB(path string) (*RocksDB, error) {
@@ -32,6 +36,33 @@ func NewRocksDB(path string) (*RocksDB, error) {
 		ro: grocksdb.NewDefaultReadOptions(),
 		wo: grocksdb.NewDefaultWriteOptions(),
 	}, nil
+}
+
+// probeKey is a sentinel key used by Probe to verify the database is open
+// and writable without disturbing any caller's data.
+const probeKey = "__gorocks_health_probe__"
+
+// Probe verifies the database is open and writable by performing a Put
+// followed by a Delete of a sentinel key. It returns the first error
+// encountered, if any. Probe holds mu for its full duration so it cannot
+// race with Close: either Probe completes its Put/Delete before Close
+// destroys the underlying handles, or it observes closed and returns
+// immediately.
+func (r *RocksDB) Probe() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.closed {
+		return fmt.Errorf("database is closed")
+	}
+
+	if err := r.db.Put(r.wo, []byte(probeKey), []byte{}); err != nil {
+		return fmt.Errorf("probe failed to write: %w", err)
+	}
+	if err := r.db.Delete(r.wo, []byte(probeKey)); err != nil {
+		return fmt.Errorf("probe failed to delete: %w", err)
+	}
+	return nil
 }
 
 // Checkpoint creates a consistent, independent on-disk copy of the database
@@ -51,7 +82,13 @@ func (r *RocksDB) Checkpoint(dir string) error {
 	return nil
 }
 
+// Close marks the database closed and destroys its handles. It holds mu for
+// its full duration, matching Probe, so the two can never run concurrently.
 func (r *RocksDB) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.closed = true
 	r.ro.Destroy()
 	r.wo.Destroy()
 	r.db.Close()
