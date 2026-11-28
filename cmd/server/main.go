@@ -8,13 +8,18 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	grpchealth "google.golang.org/grpc/health"
+	healthgrpc "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 	pb "rocksdb-service/api/proto"
 	"rocksdb-service/internal/db"
+	"rocksdb-service/internal/health"
 )
 
 type server struct {
@@ -97,14 +102,22 @@ func (s *server) StreamGet(req *pb.StreamGetRequest, stream pb.RocksDBService_St
 
 func main() {
 	var (
-		port   = flag.Int("port", 50051, "The server port")
-		dbPath = flag.String("db-path", "/data/rocksdb", "Path to RocksDB data directory")
+		port                = flag.Int("port", 50051, "The server port")
+		dbPath              = flag.String("db-path", "/data/rocksdb", "Path to RocksDB data directory")
+		dbNames             = flag.String("db-names", "default", "Comma-separated names of databases to open eagerly at startup and report health for")
+		healthCheckInterval = flag.Duration("health-check-interval", 10*time.Second, "Interval at which configured databases are probed for health")
 	)
 	flag.Parse()
+
+	names := splitNames(*dbNames)
 
 	// Initialize DBManager
 	dbManager := db.NewDBManager(*dbPath)
 	defer dbManager.Close()
+
+	for name, err := range dbManager.OpenAll(names) {
+		log.Printf("Failed to open database %q: %v", name, err)
+	}
 
 	// Initialize gRPC server
 	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
@@ -114,6 +127,15 @@ func main() {
 
 	s := grpc.NewServer()
 	pb.RegisterRocksDBServiceServer(s, &server{dbManager: dbManager})
+
+	healthServer := grpchealth.NewServer()
+	healthgrpc.RegisterHealthServer(s, healthServer)
+	checker := health.NewChecker(dbManager, names, healthServer)
+	checker.CheckOnce()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go checker.Run(ctx, *healthCheckInterval)
 
 	// Handle graceful shutdown
 	stop := make(chan os.Signal, 1)
@@ -128,5 +150,18 @@ func main() {
 
 	<-stop
 	log.Println("Shutting down server...")
+	cancel()
 	s.GracefulStop()
+}
+
+// splitNames parses a comma-separated list of database names, trimming
+// whitespace and dropping empty entries.
+func splitNames(s string) []string {
+	var names []string
+	for _, part := range strings.Split(s, ",") {
+		if name := strings.TrimSpace(part); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }

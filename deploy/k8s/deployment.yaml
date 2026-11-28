@@ -1,0 +1,67 @@
+# Example Deployment/Service for the gorocks gRPC server.
+#
+# Readiness and liveness probes use Kubernetes' native gRPC probe action
+# (stable since Kubernetes 1.24) against the grpc.health.v1.Health service
+# the server registers in cmd/server/main.go. The probe omits a "service"
+# name, so it checks the overall ("") status, which the server reports as
+# SERVING only when every database named by -db-names has been opened and
+# is writable. -health-check-interval controls how often that status is
+# re-evaluated in the background; it should be set lower than the probe's
+# periodSeconds below so a wedged database is caught promptly.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gorocks
+  labels:
+    app: gorocks
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gorocks
+  template:
+    metadata:
+      labels:
+        app: gorocks
+    spec:
+      containers:
+        - name: gorocks
+          image: gorocks:latest
+          args:
+            - -port=50051
+            - -db-path=/data/rocksdb
+            - -db-names=default
+            - -health-check-interval=10s
+          ports:
+            - name: grpc
+              containerPort: 50051
+          volumeMounts:
+            - name: data
+              mountPath: /data/rocksdb
+          readinessProbe:
+            grpc:
+              port: 50051
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            grpc:
+              port: 50051
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 3
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gorocks
+spec:
+  selector:
+    app: gorocks
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: grpc
