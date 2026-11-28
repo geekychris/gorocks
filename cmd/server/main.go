@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -135,7 +136,13 @@ func main() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go checker.Run(ctx, *healthCheckInterval)
+
+	var checkerWG sync.WaitGroup
+	checkerWG.Add(1)
+	go func() {
+		defer checkerWG.Done()
+		checker.Run(ctx, *healthCheckInterval)
+	}()
 
 	// Handle graceful shutdown
 	stop := make(chan os.Signal, 1)
@@ -151,6 +158,9 @@ func main() {
 	<-stop
 	log.Println("Shutting down server...")
 	cancel()
+	// Wait for the health checker to finish any in-flight probe before
+	// GracefulStop/dbManager.Close() tear down the RocksDB handles it reads.
+	checkerWG.Wait()
 	s.GracefulStop()
 }
 

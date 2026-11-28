@@ -53,11 +53,10 @@ func (c *Checker) CheckOnce() healthpb.HealthCheckResponse_ServingStatus {
 	return status
 }
 
-// Run calls CheckOnce immediately, then again every interval until ctx is
-// done.
+// Run calls CheckOnce on every tick of interval until ctx is done. Callers
+// that want an initial status set before Run's first tick should call
+// CheckOnce themselves beforehand.
 func (c *Checker) Run(ctx context.Context, interval time.Duration) {
-	c.CheckOnce()
-
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 

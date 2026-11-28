@@ -44,19 +44,22 @@ const probeKey = "__gorocks_health_probe__"
 
 // Probe verifies the database is open and writable by performing a Put
 // followed by a Delete of a sentinel key. It returns the first error
-// encountered, if any.
+// encountered, if any. Probe holds mu for its full duration so it cannot
+// race with Close: either Probe completes its Put/Delete before Close
+// destroys the underlying handles, or it observes closed and returns
+// immediately.
 func (r *RocksDB) Probe() error {
-	r.mu.RLock()
-	closed := r.closed
-	r.mu.RUnlock()
-	if closed {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.closed {
 		return fmt.Errorf("database is closed")
 	}
 
-	if err := r.Put(probeKey, []byte{}); err != nil {
+	if err := r.db.Put(r.wo, []byte(probeKey), []byte{}); err != nil {
 		return fmt.Errorf("probe failed to write: %w", err)
 	}
-	if err := r.Delete(probeKey); err != nil {
+	if err := r.db.Delete(r.wo, []byte(probeKey)); err != nil {
 		return fmt.Errorf("probe failed to delete: %w", err)
 	}
 	return nil
@@ -79,11 +82,13 @@ func (r *RocksDB) Checkpoint(dir string) error {
 	return nil
 }
 
+// Close marks the database closed and destroys its handles. It holds mu for
+// its full duration, matching Probe, so the two can never run concurrently.
 func (r *RocksDB) Close() {
 	r.mu.Lock()
-	r.closed = true
-	r.mu.Unlock()
+	defer r.mu.Unlock()
 
+	r.closed = true
 	r.ro.Destroy()
 	r.wo.Destroy()
 	r.db.Close()
