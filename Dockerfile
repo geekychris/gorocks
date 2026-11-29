@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.21-bullseye AS builder
+FROM golang:1.26-trixie AS builder
 
 # Install RocksDB dependencies and protoc
 RUN apt-get update && apt-get install -y \
@@ -34,7 +34,7 @@ RUN CGO_ENABLED=1 GOOS=linux go build -o /rocksdb-service ./cmd/server
 RUN CGO_ENABLED=0 GOOS=linux go build -o /k8s-entrypoint ./cmd/k8s-entrypoint
 
 # Final stage
-FROM debian:bullseye-slim
+FROM debian:trixie-slim
 
 # Install runtime dependencies
 RUN apt-get update && apt-get install -y \
