@@ -1,8 +1,45 @@
 # Deploying gorocks as a Raft cluster on Kubernetes
 
-`statefulset.yaml` runs gorocks as a 3-replica `StatefulSet` fronted by a
-headless `Service`, forming a single Raft-replicated cluster using the
+`statefulset.yaml` runs gorocks as a `StatefulSet` (3 replicas by default,
+5 also supported) fronted by a headless `Service`, forming a single
+Raft-replicated cluster in the `gorocks-demo` namespace using the
 clustering support described in the top-level [README.md](../../README.md#clustering--automated-leader-election).
+
+## Prerequisites
+
+On the host that will build and deploy (e.g. spark):
+
+- `docker`, `microk8s`, and `kubectl` on `PATH`, with `kubectl` pointed at
+  the microk8s cluster (`microk8s kubectl` works too; swap it in if you
+  don't have a separate `kubectl` configured).
+- Network egress during `docker build` to pull the `golang:1.26-bookworm`
+  / `debian:bookworm-slim` base images and `go mod download`/
+  `protoc-gen-go@latest` inside the build, same as any other build of this
+  repo's `Dockerfile`.
+- [`grpcurl`](https://github.com/fullstorydev/grpcurl) for the verification
+  steps below (or write a small Go client against `api/proto/rocksdb.proto`
+  using `api/cmd/client` as a starting point).
+
+## Quick start
+
+From a clean state, one command builds the image, imports it into
+microk8s, and applies the manifests into `gorocks-demo`:
+
+```sh
+./deploy.sh --replicas 3   # or --replicas 5; defaults to 3
+```
+
+This does **not** perform the one-time cluster bootstrap below -- that
+remains a separate, deliberate manual step the first time a cluster is
+created against an empty namespace (see below). `--replicas` only takes
+effect at that fresh-bootstrap time: it is not a live rescaling knob for an
+already-running cluster (see [Rollout and scaling](#rollout-and-scaling)).
+
+Do not hand-edit `statefulset.yaml`'s `replicas`/`RAFT_REPLICAS` and run a
+raw `kubectl apply -f statefulset.yaml` -- the manifest now contains an
+unsubstituted `__RAFT_REPLICAS__` placeholder that only `deploy.sh`
+resolves; applying it directly fails fast with a YAML type error instead
+of silently deploying a broken cluster.
 
 ## How it works
 
@@ -42,29 +79,28 @@ A Kubernetes `Job` does not fit this: the flag is not "run a task once
 against the cluster," it is "every node bootstraps its own empty log with an
 identical peer configuration on its first boot."
 
-1. Apply the manifest with bootstrap enabled. Either edit the ConfigMap in
-   `statefulset.yaml` before applying, or patch it afterward:
+1. Apply the manifest against a clean namespace, then flip bootstrap on:
 
    ```sh
-   kubectl apply -f statefulset.yaml
-   kubectl patch configmap gorocks-raft-config --type merge \
+   ./deploy.sh --replicas 3   # builds, imports, and applies into gorocks-demo
+   kubectl -n gorocks-demo patch configmap gorocks-raft-config --type merge \
      -p '{"data":{"RAFT_BOOTSTRAP":"true"}}'
-   kubectl rollout restart statefulset/gorocks
+   kubectl -n gorocks-demo rollout restart statefulset/gorocks
    ```
 
-2. Wait for all three pods to become ready:
+2. Wait for all pods to become ready:
 
    ```sh
-   kubectl rollout status statefulset/gorocks
+   kubectl -n gorocks-demo rollout status statefulset/gorocks
    ```
 
 3. **Immediately flip `RAFT_BOOTSTRAP` back to `"false"` and roll the
    StatefulSet again:**
 
    ```sh
-   kubectl patch configmap gorocks-raft-config --type merge \
+   kubectl -n gorocks-demo patch configmap gorocks-raft-config --type merge \
      -p '{"data":{"RAFT_BOOTSTRAP":"false"}}'
-   kubectl rollout restart statefulset/gorocks
+   kubectl -n gorocks-demo rollout restart statefulset/gorocks
    ```
 
    This step is **not optional** and is **not automated**. Raft's bootstrap
@@ -78,14 +114,27 @@ identical peer configuration on its first boot."
 
 ### Verifying the cluster formed
 
-Using [grpcurl](https://github.com/fullstorydev/grpcurl) against each pod
-(e.g. via `kubectl port-forward` or from inside the cluster):
+The server does not register gRPC reflection, so every `grpcurl` call must
+point at the proto directly with `-proto`/`-import-path` (run from the repo
+root). Each pod is reached from outside the cluster network via
+`kubectl port-forward`, run once per pod in the background:
 
 ```sh
-grpcurl -plaintext gorocks-0.gorocks:50051 rocksdb.RocksDBService/ClusterStatus
-grpcurl -plaintext gorocks-1.gorocks:50051 rocksdb.RocksDBService/ClusterStatus
-grpcurl -plaintext gorocks-2.gorocks:50051 rocksdb.RocksDBService/ClusterStatus
+kubectl -n gorocks-demo port-forward pod/gorocks-0 50051:50051 &
+kubectl -n gorocks-demo port-forward pod/gorocks-1 50061:50051 &
+kubectl -n gorocks-demo port-forward pod/gorocks-2 50071:50051 &
+
+grpcurl -plaintext -proto api/proto/rocksdb.proto -import-path api/proto \
+  localhost:50051 rocksdb.RocksDBService/ClusterStatus
+grpcurl -plaintext -proto api/proto/rocksdb.proto -import-path api/proto \
+  localhost:50061 rocksdb.RocksDBService/ClusterStatus
+grpcurl -plaintext -proto api/proto/rocksdb.proto -import-path api/proto \
+  localhost:50071 rocksdb.RocksDBService/ClusterStatus
 ```
+
+(From inside the cluster network -- e.g. a debug pod in `gorocks-demo` --
+you can instead call `gorocks-0.gorocks:50051`, `gorocks-1.gorocks:50051`,
+etc. directly, skipping `port-forward`.)
 
 A healthy freshly-bootstrapped cluster shows, on all three pods:
 `cluster_enabled: true`, the same three-member `peers` list, and exactly one
@@ -96,7 +145,7 @@ pod reporting `state: Leader` with the rest reporting `state: Follower`.
 Delete the pod currently reporting `state: Leader`:
 
 ```sh
-kubectl delete pod gorocks-<N>
+kubectl -n gorocks-demo delete pod gorocks-<N>
 ```
 
 Within the Raft election timeout, exactly one of the two surviving pods
@@ -104,6 +153,88 @@ reports `state: Leader` via `ClusterStatus`, with no manual intervention.
 The StatefulSet recreates the deleted pod with the same name, stable DNS,
 and persistent volume; it rejoins as a follower using its existing on-disk
 Raft log (never re-bootstrapping, since `RAFT_BOOTSTRAP=false`).
+
+## End-to-end verification transcript
+
+The full set of checks GOROCKS-7 requires, in order, using the
+`port-forward` setup from [Verifying the cluster formed](#verifying-the-cluster-formed)
+(`localhost:50051`/`50061`/`50071` forwarding to `gorocks-0`/`gorocks-1`/
+`gorocks-2`). Identify the leader's forwarded port from the `ClusterStatus`
+calls above and substitute it for `<leader-port>` below.
+
+1. **Same leader and term on every pod:**
+
+   ```sh
+   for p in 50051 50061 50071; do
+     grpcurl -plaintext -proto api/proto/rocksdb.proto -import-path api/proto \
+       localhost:$p rocksdb.RocksDBService/ClusterStatus
+   done
+   ```
+
+   Expect identical `leader_id` and `term` on all three, and exactly one
+   `state: Leader`.
+
+2. **Write through the leader, read from every node:**
+
+   ```sh
+   grpcurl -plaintext -proto api/proto/rocksdb.proto -import-path api/proto \
+     -d '{"database_name":"default","key":"demo-key","value":"ZGVtby12YWx1ZQ=="}' \
+     localhost:<leader-port> rocksdb.RocksDBService/Put
+
+   for p in 50051 50061 50071; do
+     grpcurl -plaintext -proto api/proto/rocksdb.proto -import-path api/proto \
+       -d '{"database_name":"default","key":"demo-key"}' \
+       localhost:$p rocksdb.RocksDBService/Get
+   done
+   ```
+
+   Expect `success: true` from `Put`, and `found: true` with the same
+   base64 `value` from every `Get`. (`value` is `bytes`, so `grpcurl` takes
+   and returns it base64-encoded; `ZGVtby12YWx1ZQ==` decodes to
+   `demo-value`.)
+
+3. **Delete the leader, confirm a new leader within seconds:**
+
+   ```sh
+   kubectl -n gorocks-demo delete pod gorocks-<leader-ordinal>
+
+   # poll the two survivors
+   grpcurl -plaintext -proto api/proto/rocksdb.proto -import-path api/proto \
+     localhost:<a-surviving-port> rocksdb.RocksDBService/ClusterStatus
+   ```
+
+   Expect a new `state: Leader` among the survivors within the Raft
+   election timeout, with `term` greater than the term recorded in step 1.
+
+4. **Wait for the deleted pod to rejoin, confirm it catches up:**
+
+   ```sh
+   kubectl -n gorocks-demo rollout status statefulset/gorocks
+
+   grpcurl -plaintext -proto api/proto/rocksdb.proto -import-path api/proto \
+     localhost:<rejoined-port> rocksdb.RocksDBService/ClusterStatus
+   grpcurl -plaintext -proto api/proto/rocksdb.proto -import-path api/proto \
+     -d '{"database_name":"default","key":"demo-key"}' \
+     localhost:<rejoined-port> rocksdb.RocksDBService/Get
+   ```
+
+   Expect `state: Follower` agreeing with the survivors' `leader_id`/
+   `term`, and `found: true` with the same value from step 2 -- proof it
+   rejoined from its persisted Raft log on its `volumeClaimTemplate`
+   volume rather than re-bootstrapping empty.
+
+Paste the actual command output for all four steps into the PR description
+as the required transcript.
+
+## Troubleshooting
+
+- **`ImagePullBackOff` / `ErrImageNeverPull`:** the pod's `image: gorocks:latest`
+  is only ever imported locally into microk8s' containerd via `deploy.sh`
+  (`docker save | microk8s ctr image import -`) and is never pushed to a
+  registry. If you see this, either `deploy.sh` wasn't run on the same
+  host/microk8s instance the pods are scheduled to, or the import step
+  failed silently -- re-run `deploy.sh` and check its output, and confirm
+  `microk8s ctr images ls | grep gorocks` shows the image.
 
 ## Rollout and scaling
 
@@ -119,6 +250,9 @@ Raft log (never re-bootstrapping, since `RAFT_BOOTSTRAP=false`).
   `RAFT_REPLICAS`-derived `--raft-peers` would disagree with the already-
   committed configuration on the existing nodes. Growing or shrinking this
   cluster requires a full re-bootstrap: deprovision the StatefulSet's
-  PersistentVolumeClaims, update `replicas` and the `RAFT_REPLICAS` ConfigMap
-  value together, and repeat the one-time bootstrap procedure above against
-  an empty cluster. There is no online/dynamic-membership path today.
+  PersistentVolumeClaims, run `./deploy.sh --replicas N` with the new count
+  (which keeps `spec.replicas` and `RAFT_REPLICAS` in lockstep for you),
+  and repeat the one-time bootstrap procedure above against an empty
+  cluster. `--replicas` is only ever consumed at that fresh-bootstrap
+  moment -- it is not a way to rescale a cluster that is already running.
+  There is no online/dynamic-membership path today.

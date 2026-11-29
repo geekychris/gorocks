@@ -60,6 +60,18 @@ func TestDeriveIdentity(t *testing.T) {
 					Peers:    "gorocks-0=gorocks-0.gorocks:7000",
 				},
 			},
+			{
+				name:        "middle ordinal of five",
+				podName:     "gorocks-4",
+				serviceName: "gorocks",
+				replicas:    5,
+				port:        7000,
+				want: Identity{
+					NodeID:   "gorocks-4",
+					BindAddr: "gorocks-4.gorocks:7000",
+					Peers:    "gorocks-0=gorocks-0.gorocks:7000,gorocks-1=gorocks-1.gorocks:7000,gorocks-2=gorocks-2.gorocks:7000,gorocks-3=gorocks-3.gorocks:7000,gorocks-4=gorocks-4.gorocks:7000",
+				},
+			},
 		}
 
 		for _, tc := range cases {
