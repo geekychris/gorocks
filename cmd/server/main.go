@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -41,11 +42,11 @@ type server struct {
 
 func (s *server) Put(ctx context.Context, req *pb.PutRequest) (*pb.PutResponse, error) {
 	if s.node == nil {
-		if _, err := s.dbManager.GetDB(req.DatabaseName); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "failed to get database: %v", err)
-		}
-
 		if err := s.dbManager.Put(req.DatabaseName, req.Key, req.Value); err != nil {
+			var openErr *db.DBOpenError
+			if errors.As(err, &openErr) {
+				return nil, status.Errorf(codes.InvalidArgument, "failed to get database: %v", err)
+			}
 			return &pb.PutResponse{Success: false, Error: err.Error()}, nil
 		}
 		return &pb.PutResponse{Success: true}, nil
@@ -63,12 +64,12 @@ func (s *server) Put(ctx context.Context, req *pb.PutRequest) (*pb.PutResponse, 
 }
 
 func (s *server) Get(ctx context.Context, req *pb.GetRequest) (*pb.GetResponse, error) {
-	if _, err := s.dbManager.GetDB(req.DatabaseName); err != nil {
-		return nil, status.Errorf(codes.InvalidArgument, "failed to get database: %v", err)
-	}
-
 	value, exists, err := s.dbManager.Get(req.DatabaseName, req.Key)
 	if err != nil {
+		var openErr *db.DBOpenError
+		if errors.As(err, &openErr) {
+			return nil, status.Errorf(codes.InvalidArgument, "failed to get database: %v", err)
+		}
 		return &pb.GetResponse{Found: false, Error: err.Error()}, nil
 	}
 	return &pb.GetResponse{Value: value, Found: exists}, nil
@@ -76,11 +77,11 @@ func (s *server) Get(ctx context.Context, req *pb.GetRequest) (*pb.GetResponse, 
 
 func (s *server) Delete(ctx context.Context, req *pb.DeleteRequest) (*pb.DeleteResponse, error) {
 	if s.node == nil {
-		if _, err := s.dbManager.GetDB(req.DatabaseName); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "failed to get database: %v", err)
-		}
-
 		if err := s.dbManager.Delete(req.DatabaseName, req.Key); err != nil {
+			var openErr *db.DBOpenError
+			if errors.As(err, &openErr) {
+				return nil, status.Errorf(codes.InvalidArgument, "failed to get database: %v", err)
+			}
 			return &pb.DeleteResponse{Success: false, Error: err.Error()}, nil
 		}
 		return &pb.DeleteResponse{Success: true}, nil
@@ -119,10 +120,6 @@ func (s *server) ClusterStatus(ctx context.Context, req *pb.ClusterStatusRequest
 }
 
 func (s *server) StreamGet(req *pb.StreamGetRequest, stream pb.RocksDBService_StreamGetServer) error {
-	if _, err := s.dbManager.GetDB(req.DatabaseName); err != nil {
-		return status.Errorf(codes.InvalidArgument, "failed to get database: %v", err)
-	}
-
 	var ch chan db.KeyValuePair
 	var err error
 

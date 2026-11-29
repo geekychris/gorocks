@@ -132,6 +132,23 @@ func (m *DBManager) Close() {
 	m.dbs = make(map[string]*RocksDB)
 }
 
+// DBOpenError wraps a GetDB failure encountered by Get, Put, Delete,
+// GetByPrefix or GetMultiple. Callers use errors.As to distinguish "the
+// named database doesn't exist / failed to open" from an error raised by
+// the operation itself, without making a second, opMu-unprotected call to
+// GetDB of their own — such a call could race with a concurrent Restore
+// closing and rewriting the very directory GetDB would try to open.
+type DBOpenError struct {
+	Name string
+	Err  error
+}
+
+func (e *DBOpenError) Error() string {
+	return fmt.Sprintf("failed to get database %s: %v", e.Name, e.Err)
+}
+
+func (e *DBOpenError) Unwrap() error { return e.Err }
+
 // Get, Put, Delete, GetByPrefix and GetMultiple are the only sanctioned way
 // to perform a data operation against a named database: each resolves the
 // database via GetDB and then operates on it while holding opMu for
@@ -144,7 +161,7 @@ func (m *DBManager) Get(name, key string) ([]byte, bool, error) {
 
 	database, err := m.GetDB(name)
 	if err != nil {
-		return nil, false, err
+		return nil, false, &DBOpenError{Name: name, Err: err}
 	}
 	return database.Get(key)
 }
@@ -155,7 +172,7 @@ func (m *DBManager) Put(name, key string, value []byte) error {
 
 	database, err := m.GetDB(name)
 	if err != nil {
-		return err
+		return &DBOpenError{Name: name, Err: err}
 	}
 	return database.Put(key, value)
 }
@@ -166,7 +183,7 @@ func (m *DBManager) Delete(name, key string) error {
 
 	database, err := m.GetDB(name)
 	if err != nil {
-		return err
+		return &DBOpenError{Name: name, Err: err}
 	}
 	return database.Delete(key)
 }
@@ -187,7 +204,7 @@ func (m *DBManager) GetByPrefix(ctx context.Context, name, prefix string) (chan 
 	database, err := m.GetDB(name)
 	if err != nil {
 		m.opMu.RUnlock()
-		return nil, err
+		return nil, &DBOpenError{Name: name, Err: err}
 	}
 	return m.relayLocked(ctx, database.GetByPrefix(prefix)), nil
 }
@@ -197,7 +214,7 @@ func (m *DBManager) GetMultiple(ctx context.Context, name string, keys []string)
 	database, err := m.GetDB(name)
 	if err != nil {
 		m.opMu.RUnlock()
-		return nil, err
+		return nil, &DBOpenError{Name: name, Err: err}
 	}
 	return m.relayLocked(ctx, database.GetMultiple(keys)), nil
 }
