@@ -241,6 +241,16 @@ those can run `./deploy.sh --replicas 3`, do the one-time bootstrap above,
 run the four checks, and paste the output here -- no further code changes
 should be needed first.
 
+This has now been independently re-checked across three implementation
+passes (most recently re-verified: `spark:16443` still returns
+`401 Unauthorized` with no anonymous access on any endpoint including
+`/version`; no SSH key, kubeconfig, or token exists anywhere in this
+sandbox or with any peer agent in the run; an `input-required` message
+asking the operator for either credential is open and unanswered in this
+run's a2a outbox). The conclusion is unchanged: this is a credentials gap,
+not something another implementation pass can resolve by writing more
+code.
+
 ## Troubleshooting
 
 - **`ImagePullBackOff` / `ErrImageNeverPull`:** the pod's `image: gorocks:latest`
