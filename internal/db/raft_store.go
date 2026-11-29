@@ -45,6 +45,11 @@ func (s *RaftStore) ApplyDelete(databaseName, key string) error {
 // every currently open database into dir, one subdirectory per database
 // name, reusing RocksDB's own Checkpoint mechanism.
 func (s *RaftStore) Snapshot(dir string) error {
+	// RocksDB's checkpoint creates only the last path element, so the
+	// snapshot directory itself must exist first.
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("raft store: failed to create snapshot directory %s: %w", dir, err)
+	}
 	for _, name := range s.dbManager.Names() {
 		database, err := s.dbManager.GetDB(name)
 		if err != nil {
