@@ -72,6 +72,68 @@ Start the service:
 
 - `--port`: The server port (default: 50051)
 - `--db-path`: Path to RocksDB data directory (default: /data/rocksdb)
+- `--db-names`: Comma-separated names of databases to open eagerly at startup and report health for (default: `default`)
+- `--health-check-interval`: Interval at which configured databases are probed for health (default: 10s)
+- `--raft-node-id`, `--raft-bind`, `--raft-data-dir`, `--raft-peers`, `--raft-bootstrap`: enable automated leader election and failover across a static cluster of nodes — see [Clustering](#clustering--automated-leader-election) below. All are optional; omitting `--raft-peers` runs exactly as a single standalone node, as before.
+
+## Clustering / automated leader election
+
+By default gorocks runs as a single standalone node with no replication —
+the behavior described above. Passing `--raft-peers` instead turns a set of
+gorocks nodes into a single Raft-replicated cluster: every `Put`/`Delete` is
+replicated via [hashicorp/raft](https://github.com/hashicorp/raft) to a
+quorum before it is applied, and if the leader fails, the remaining nodes
+automatically elect a new one — no operator-driven failover needed.
+
+Key properties:
+
+- **One leader for the whole node**, covering every database it hosts —
+  not one leader per database. `Get`/`StreamGet` are unaffected and keep
+  serving directly from local RocksDB on whichever node receives them
+  (eventually consistent, exactly as in standalone mode).
+- **Writes require the leader.** A `Put`/`Delete` sent to a non-leader node
+  is rejected with `success=false` and a `leader_hint` (the current
+  leader's `--raft-bind` address) that a client can retry against. There is
+  no automatic request forwarding.
+- **Static membership only.** The cluster's member set is fixed at startup
+  via `--raft-peers`; there is no API to add or remove a node from a live
+  cluster. Growing or shrinking the cluster means re-bootstrapping it.
+- **No split-brain writes.** Raft's quorum requirement means a leader that
+  is partitioned away from the majority cannot commit new writes — a stale
+  former leader on the minority side of a partition rejects writes (either
+  because it has already stepped down, or because the commit itself fails
+  to reach a quorum) until the partition heals.
+
+### Flags
+
+- `--raft-node-id`: this node's unique, stable Raft server ID (required with `--raft-peers`)
+- `--raft-bind`: `host:port` this node's Raft transport listens on — distinct from `--port`, which still serves gRPC (required with `--raft-peers`)
+- `--raft-data-dir`: directory for Raft's log/stable-store/snapshot data (default `<db-path>/_raft`)
+- `--raft-peers`: comma-separated `id=host:port` list of the *entire* static initial cluster membership, including this node itself, e.g. `node1=10.0.0.1:7000,node2=10.0.0.2:7000,node3=10.0.0.3:7000`. Omit to run without clustering, exactly as before.
+- `--raft-bootstrap`: seed a brand-new cluster using `--raft-peers` as its initial configuration. Set this on **every** node the first time a cluster is formed (the Raft library's documented bootstrap pattern — each node bootstraps its own empty log with the identical configuration); never set it again afterward, and never set it when a node is rejoining a cluster that has already committed entries.
+
+### One-time bootstrap procedure
+
+1. Pick a stable node ID and Raft bind address for each node, and assemble
+   the full `--raft-peers` list — identical on every node.
+2. Start every node with the same `--raft-peers`, each with its own
+   `--raft-node-id`/`--raft-bind`/`--db-path`, and `--raft-bootstrap=true`
+   on all of them for this first startup only.
+3. On every later restart of any of these nodes, drop `--raft-bootstrap`
+   (or leave it `false`) — the cluster's membership and log already exist
+   on disk under `--raft-data-dir`.
+
+### Limitations
+
+- No dynamic membership changes (join/leave a live cluster) — adding or
+  removing a node requires re-bootstrapping.
+- No client-side auto-retry on a `leader_hint` — `api/cmd/client` does not
+  yet follow one automatically.
+- No TLS on the Raft transport — it is plaintext TCP, matching this
+  project's existing unauthenticated gRPC service.
+- Not wired into `deploy/k8s/`: running a cluster in Kubernetes needs a
+  StatefulSet with stable per-pod network identities and a way to compute
+  `--raft-peers` from them, which is a separate piece of work.
 
 ## Multi-Database Support
 

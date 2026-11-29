@@ -6,15 +6,20 @@ option go_package = "rocksdb-service/api/proto";
 service RocksDBService {
     // Put stores a key-value pair in the specified database
     rpc Put(PutRequest) returns (PutResponse) {}
-    
+
     // Get retrieves a value for a given key from the specified database
     rpc Get(GetRequest) returns (GetResponse) {}
-    
+
     // Delete removes a key-value pair from the specified database
     rpc Delete(DeleteRequest) returns (DeleteResponse) {}
-    
+
     // StreamGet retrieves multiple key-value pairs based on exact keys or prefix from the specified database
     rpc StreamGet(StreamGetRequest) returns (stream StreamGetResponse) {}
+
+    // ClusterStatus reports this node's Raft cluster role and membership.
+    // Only meaningful when the server was started with --raft-peers; a
+    // non-clustered server returns a response with cluster_enabled=false.
+    rpc ClusterStatus(ClusterStatusRequest) returns (ClusterStatusResponse) {}
 }
 
 message PutRequest {
@@ -26,6 +31,9 @@ message PutRequest {
 message PutResponse {
     bool success = 1;
     string error = 2;
+    // leader_hint is the address of the current Raft leader, set only when
+    // success is false because this node is not the leader of a cluster.
+    string leader_hint = 3;
 }
 
 message GetRequest {
@@ -47,6 +55,9 @@ message DeleteRequest {
 message DeleteResponse {
     bool success = 1;
     string error = 2;
+    // leader_hint is the address of the current Raft leader, set only when
+    // success is false because this node is not the leader of a cluster.
+    string leader_hint = 3;
 }
 
 message StreamGetRequest {
@@ -65,5 +76,22 @@ message StreamGetResponse {
     string key = 1;
     bytes value = 2;
     string error = 3;
+}
+
+message ClusterStatusRequest {
+}
+
+message ClusterStatusResponse {
+    // cluster_enabled is false when the server was started without
+    // --raft-peers; all other fields are zero-valued in that case.
+    bool cluster_enabled = 1;
+    string node_id = 2;
+    // state is one of "Leader", "Follower", "Candidate", "Shutdown".
+    string state = 3;
+    string leader_id = 4;
+    string leader_address = 5;
+    repeated string peers = 6;
+    uint64 term = 7;
+    uint64 last_applied_index = 8;
 }
 
