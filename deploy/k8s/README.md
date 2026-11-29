@@ -15,7 +15,10 @@ On the host that will build and deploy (e.g. spark):
 - Network egress during `docker build` to pull the `golang:1.26-bookworm`
   / `debian:bookworm-slim` base images and `go mod download`/
   `protoc-gen-go@latest` inside the build, same as any other build of this
-  repo's `Dockerfile`.
+  repo's `Dockerfile`. Both base image tags are published on Docker Hub
+  (verified via the Hub API as of 2026-11-29); if a future retag ever
+  removes one, pin to the last known-good digest rather than floating on
+  the tag.
 - [`grpcurl`](https://github.com/fullstorydev/grpcurl) for the verification
   steps below (or write a small Go client against `api/proto/rocksdb.proto`
   using `api/cmd/client` as a starting point).
@@ -225,6 +228,18 @@ calls above and substitute it for `<leader-port>` below.
 
 Paste the actual command output for all four steps into the PR description
 as the required transcript.
+
+**Status as of this PR:** this transcript has not yet been captured. The
+SDLC sandbox that produced this change has no native RocksDB/cgo toolchain
+(CS-94) and cannot run `deploy.sh` itself, but it *can* reach `spark` over
+the network -- `spark:22` (ssh) and `spark:16443` (the microk8s API server)
+both accept TCP connections, and the API responds `401 Unauthorized` rather
+than timing out, confirming the control plane is live. What's missing is
+credentials: no SSH private key authorized on `spark` and no kubeconfig for
+its microk8s cluster are provisioned in the sandbox. Whoever has either of
+those can run `./deploy.sh --replicas 3`, do the one-time bootstrap above,
+run the four checks, and paste the output here -- no further code changes
+should be needed first.
 
 ## Troubleshooting
 
