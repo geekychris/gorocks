@@ -29,6 +29,10 @@ RUN protoc --go_out=. --go_opt=paths=source_relative \
 # Build the application
 RUN CGO_ENABLED=1 GOOS=linux go build -o /rocksdb-service ./cmd/server
 
+# k8s-entrypoint has no grocksdb/cgo dependency, so it builds as a static
+# binary regardless of the CGO toggle used for the real server above.
+RUN CGO_ENABLED=0 GOOS=linux go build -o /k8s-entrypoint ./cmd/k8s-entrypoint
+
 # Final stage
 FROM debian:bullseye-slim
 
@@ -42,6 +46,7 @@ RUN apt-get update && apt-get install -y \
 
 WORKDIR /app
 COPY --from=builder /rocksdb-service .
+COPY --from=builder /k8s-entrypoint .
 
 # Create data directory
 RUN mkdir -p /data/rocksdb && \
