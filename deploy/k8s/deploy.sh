@@ -43,7 +43,7 @@ if ! [[ "$REPLICAS" =~ ^[0-9]+$ ]] || [[ "$REPLICAS" -lt 1 ]]; then
   exit 1
 fi
 
-for cmd in docker microk8s kubectl; do
+for cmd in docker kubectl; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "Error: '$cmd' is required on PATH but was not found." >&2
     exit 1
@@ -53,12 +53,16 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 MANIFEST="$SCRIPT_DIR/statefulset.yaml"
+# Import straight into microk8s' containerd through its socket (group microk8s can
+# write it), not `microk8s ctr`, which needs sudo, nor `microk8s images import`,
+# which pushes to every cluster node and fails when one is unreachable.
+CTR="${CTR:-ctr -a /var/snap/microk8s/common/run/containerd.sock}"
 
 echo "==> Building gorocks:latest from $REPO_ROOT/Dockerfile"
 docker build -t gorocks:latest "$REPO_ROOT"
 
 echo "==> Importing gorocks:latest into microk8s"
-docker save gorocks:latest | microk8s ctr image import -
+docker save gorocks:latest | $CTR -n k8s.io images import -
 
 echo "==> Applying statefulset.yaml into gorocks-demo (replicas=$REPLICAS)"
 sed "s/__RAFT_REPLICAS__/$REPLICAS/g" "$MANIFEST" | kubectl apply -f -

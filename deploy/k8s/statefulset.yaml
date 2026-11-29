@@ -62,6 +62,10 @@ metadata:
     app: gorocks
 spec:
   clusterIP: None
+  # Publish each pod's DNS name before it is ready: a Raft node binds and
+  # dials peers by these names while starting, and it can't become ready
+  # until Raft is up, so without this every pod crash-loops on "no such host".
+  publishNotReadyAddresses: true
   selector:
     app: gorocks
   ports:
