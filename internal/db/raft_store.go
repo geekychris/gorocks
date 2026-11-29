@@ -25,26 +25,24 @@ func NewRaftStore(dbManager *DBManager) *RaftStore {
 
 // ApplyPut implements cluster.Store.
 func (s *RaftStore) ApplyPut(databaseName, key string, value []byte) error {
-	database, err := s.dbManager.GetDB(databaseName)
-	if err != nil {
-		return fmt.Errorf("raft store: failed to get database %q: %w", databaseName, err)
-	}
-	return database.Put(key, value)
+	return s.dbManager.Put(databaseName, key, value)
 }
 
 // ApplyDelete implements cluster.Store.
 func (s *RaftStore) ApplyDelete(databaseName, key string) error {
-	database, err := s.dbManager.GetDB(databaseName)
-	if err != nil {
-		return fmt.Errorf("raft store: failed to get database %q: %w", databaseName, err)
-	}
-	return database.Delete(key)
+	return s.dbManager.Delete(databaseName, key)
 }
 
 // Snapshot implements cluster.Store by writing a consistent checkpoint of
 // every currently open database into dir, one subdirectory per database
-// name, reusing RocksDB's own Checkpoint mechanism.
+// name, reusing RocksDB's own Checkpoint mechanism. It holds dbManager's
+// restore lock as a reader for its full duration, so it can never run
+// concurrently with this node's own Restore closing the very handles it is
+// checkpointing.
 func (s *RaftStore) Snapshot(dir string) error {
+	unlock := s.dbManager.LockForSnapshot()
+	defer unlock()
+
 	// RocksDB's checkpoint creates only the last path element, so the
 	// snapshot directory itself must exist first.
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -65,11 +63,18 @@ func (s *RaftStore) Snapshot(dir string) error {
 // Restore implements cluster.Store by replacing every database managed by
 // dbManager with the checkpoint data found under dir (as written by
 // Snapshot), closing and reopening the manager's databases in the process.
+// It holds dbManager's restore lock as the sole writer for the entire
+// Close-through-reopen sequence, so no concurrent Get/Put/Delete/
+// GetByPrefix/GetMultiple call (nor another Snapshot) can observe a closed
+// handle or a half-rewritten database directory.
 func (s *RaftStore) Restore(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return fmt.Errorf("raft store: failed to read snapshot dir %s: %w", dir, err)
 	}
+
+	unlock := s.dbManager.LockForRestore()
+	defer unlock()
 
 	s.dbManager.Close()
 
@@ -91,6 +96,19 @@ func (s *RaftStore) Restore(dir string) error {
 		// unpacked from a Raft snapshot received over the network).
 		if err := copyDir(filepath.Join(dir, name), target); err != nil {
 			return fmt.Errorf("raft store: failed to install snapshot for database %q: %w", name, err)
+		}
+	}
+
+	// Reopen every restored database before returning, rather than leaving
+	// dbManager empty for the next lazy GetDB call to race against (which
+	// would otherwise pay the reopen cost outside of this lock, right as
+	// other operations resume).
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		if _, err := s.dbManager.GetDB(entry.Name()); err != nil {
+			return fmt.Errorf("raft store: failed to reopen database %q after restore: %w", entry.Name(), err)
 		}
 	}
 

@@ -1,0 +1,128 @@
+# StatefulSet/headless Service for a clustered gorocks gRPC deployment.
+#
+# Each pod gets a stable identity (gorocks-0, gorocks-1, gorocks-2, ...) and
+# a stable DNS name (gorocks-0.gorocks, gorocks-1.gorocks, ...) via the
+# headless Service below. The container's command is overridden to
+# cmd/k8s-entrypoint, which derives this pod's --raft-node-id/--raft-bind/
+# --raft-peers purely from $(hostname) and the RAFT_REPLICAS env var, then
+# execs the real server binary -- no per-pod peer list is hand-maintained
+# anywhere in this file.
+#
+# See deploy/k8s/README.md for the one-time cluster bootstrap procedure and
+# the rollout/scaling story: this is a *static* Raft membership (matching
+# internal/cluster), so changing `replicas` below is unsafe without manually
+# re-bootstrapping the cluster.
+#
+# Readiness and liveness probes use Kubernetes' native gRPC probe action
+# (stable since Kubernetes 1.24) against the grpc.health.v1.Health service
+# the server registers in cmd/server/main.go. The probe omits a "service"
+# name, so it checks the overall ("") status, which the server reports as
+# SERVING only when every database named by -db-names has been opened and
+# is writable. -health-check-interval controls how often that status is
+# re-evaluated in the background; it should be set lower than the probe's
+# periodSeconds below so a wedged database is caught promptly.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gorocks-raft-config
+  labels:
+    app: gorocks
+data:
+  # Must be kept in lockstep with spec.replicas on the StatefulSet below --
+  # there is no dynamic discovery of the replica count. See README.md.
+  RAFT_REPLICAS: "3"
+  RAFT_SERVICE_NAME: "gorocks"
+  RAFT_PORT: "7000"
+  # "true" only for the one-time bootstrap of a brand-new cluster; "false"
+  # for every subsequent rollout/restart. See deploy/k8s/README.md.
+  RAFT_BOOTSTRAP: "false"
+---
+# Headless Service: no cluster IP, so DNS lookups for gorocks-<N>.gorocks
+# resolve directly to that pod's IP. This is what gives each pod the stable
+# network identity its Raft peers address it by, and is also what the
+# StatefulSet names via spec.serviceName.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gorocks
+  labels:
+    app: gorocks
+spec:
+  clusterIP: None
+  selector:
+    app: gorocks
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: grpc
+    - name: raft
+      port: 7000
+      targetPort: raft
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: gorocks
+  labels:
+    app: gorocks
+spec:
+  serviceName: gorocks
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: gorocks
+  template:
+    metadata:
+      labels:
+        app: gorocks
+    spec:
+      containers:
+        - name: gorocks
+          image: gorocks:latest
+          command:
+            - /app/k8s-entrypoint
+          args:
+            - -port=50051
+            - -db-path=/data/rocksdb
+            - -db-names=default
+            - -health-check-interval=10s
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: RAFT_SERVER_BIN
+              value: /app/rocksdb-service
+          envFrom:
+            - configMapRef:
+                name: gorocks-raft-config
+          ports:
+            - name: grpc
+              containerPort: 50051
+            - name: raft
+              containerPort: 7000
+          volumeMounts:
+            - name: data
+              mountPath: /data/rocksdb
+          readinessProbe:
+            grpc:
+              port: 50051
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            grpc:
+              port: 50051
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 3
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi

@@ -131,9 +131,10 @@ Key properties:
   yet follow one automatically.
 - No TLS on the Raft transport — it is plaintext TCP, matching this
   project's existing unauthenticated gRPC service.
-- Not wired into `deploy/k8s/`: running a cluster in Kubernetes needs a
-  StatefulSet with stable per-pod network identities and a way to compute
-  `--raft-peers` from them, which is a separate piece of work.
+- See [`deploy/k8s/README.md`](deploy/k8s/README.md) for running a cluster
+  in Kubernetes: a `StatefulSet` with a headless `Service` gives each pod
+  stable network identity, and each pod derives its own `--raft-peers` from
+  that identity at startup, with no per-pod peer list maintained by hand.
 
 ## Multi-Database Support
 
