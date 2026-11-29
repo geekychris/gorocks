@@ -2,6 +2,7 @@ package db
 
 import (
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -100,5 +101,63 @@ func TestRaftStoreSnapshotRestore(t *testing.T) {
 		t.Fatalf("Get(c) on restored manager: %v", err)
 	} else if exists {
 		t.Fatalf("restored manager has post-snapshot write %q; snapshot leaked a later write", "c")
+	}
+}
+
+// TestRaftStoreRestoreConcurrentWithReads guards against the race a live
+// Raft snapshot install can hit on a follower: Restore closes every open
+// *RocksDB and rewrites its on-disk directory while a gRPC Get handler may
+// be reading the very same database (Get is intentionally unsynchronized
+// with Raft/leadership — it always reads whatever is locally open). Without
+// DBManager's opMu serializing the two, this reliably crashes or is flagged
+// by `go test -race` as operating on a handle Close() just destroyed.
+func TestRaftStoreRestoreConcurrentWithReads(t *testing.T) {
+	mgr := NewDBManager(t.TempDir())
+	defer mgr.Close()
+	store := NewRaftStore(mgr)
+
+	if err := store.ApplyPut("db1", "k", []byte("v0")); err != nil {
+		t.Fatalf("ApplyPut: %v", err)
+	}
+
+	snapshotDir := filepath.Join(t.TempDir(), "snapshot")
+	if err := store.Snapshot(snapshotDir); err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if _, _, err := mgr.Get("db1", "k"); err != nil {
+					t.Errorf("concurrent Get during Restore: %v", err)
+					return
+				}
+			}
+		}()
+	}
+
+	for i := 0; i < 20; i++ {
+		if err := store.Restore(snapshotDir); err != nil {
+			t.Fatalf("Restore: %v", err)
+		}
+	}
+	close(stop)
+	wg.Wait()
+
+	got, exists, err := mgr.Get("db1", "k")
+	if err != nil {
+		t.Fatalf("Get after concurrent restores: %v", err)
+	}
+	if !exists || string(got) != "v0" {
+		t.Fatalf("Get(db1/k) after concurrent restores = %q, %v, want %q, true", got, exists, "v0")
 	}
 }

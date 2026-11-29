@@ -38,8 +38,12 @@ type Config struct {
 	Peers []PeerConfig
 
 	// Bootstrap, when true, seeds a brand new cluster with Peers as its
-	// initial configuration. Exactly one node of a fresh cluster should set
-	// this; nodes joining an already-bootstrapped cluster should not.
+	// initial configuration. Every node of a fresh cluster should set this
+	// to true on first startup, all with the identical Peers list (raft's
+	// BootstrapCluster is a no-op, reported as raft.ErrCantBootstrap and
+	// swallowed here, on any node that finds an existing log); nodes started
+	// afterwards, or restarted after the cluster has formed, should leave it
+	// false.
 	Bootstrap bool
 
 	// Transport, if set, is used instead of constructing a TCP transport

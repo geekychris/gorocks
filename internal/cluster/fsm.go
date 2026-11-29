@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/hashicorp/raft"
 )
@@ -152,7 +153,9 @@ func tarDir(dir string, w io.Writer) error {
 }
 
 // untar extracts a gzip-compressed tar archive read from r into dir, which
-// must already exist.
+// must already exist. Entries whose name would escape dir (an absolute
+// path, or one containing a ".." segment, as a malicious or corrupted
+// snapshot from a peer might send) are rejected rather than extracted.
 func untar(r io.Reader, dir string) error {
 	gr, err := gzip.NewReader(r)
 	if err != nil {
@@ -171,6 +174,9 @@ func untar(r io.Reader, dir string) error {
 		}
 
 		target := filepath.Join(dir, hdr.Name)
+		if target != dir && !strings.HasPrefix(target, dir+string(filepath.Separator)) {
+			return fmt.Errorf("untar: entry %q escapes target directory", hdr.Name)
+		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
