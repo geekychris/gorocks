@@ -102,6 +102,17 @@ Available flags:
 - `-key`: Key to operate on (required)
 - `-value`: Value to put (required for put operation)
 - `-op`: Operation to perform: put, get, or delete (required)
+- `-max-attempts`: Maximum requests per put/delete when following the cluster leader (default: 5)
+- `-retry-timeout`: Overall time budget for a put/delete, retries included (default: 10s)
+- `-leader-map`: `raft=grpc` address pairs, used to follow a `leader_hint` from servers started without `--grpc-peers`
+
+### Writes to a cluster
+
+Against a Raft cluster, `put` and `delete` can be sent to any node. A
+non-leader answers `not leader` with the leader's address, and the client
+retries there (see [Following the leader](README.md#following-the-leader-on-writes)).
+Go programs get the same behaviour from the `rocksdb-service/api/client`
+package.
 
 ## Multi-Database Support
 

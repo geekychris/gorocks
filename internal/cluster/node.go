@@ -193,6 +193,14 @@ func (n *Node) LeaderHint() string {
 	return string(addr)
 }
 
+// Leader returns the Raft address and server ID of the node's last known
+// leader, both "" if unknown. Like LeaderHint it is advisory and may be
+// stale during an election.
+func (n *Node) Leader() (address, id string) {
+	addr, leaderID := n.raft.LeaderWithID()
+	return string(addr), string(leaderID)
+}
+
 // Apply proposes cmd as a new Raft log entry and blocks until it is either
 // committed and applied to the Store, or timeout elapses, or it fails (for
 // example because this node is not the leader, or it loses leadership

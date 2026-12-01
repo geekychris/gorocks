@@ -33,7 +33,12 @@ message PutResponse {
     string error = 2;
     // leader_hint is the address of the current Raft leader, set only when
     // success is false because this node is not the leader of a cluster.
+    // It is the leader's Raft (--raft-bind) address, not its gRPC address.
     string leader_hint = 3;
+    // leader_grpc_address is the current leader's gRPC address (from the
+    // server's --grpc-peers), set alongside leader_hint when known. Clients
+    // retry the write against this address.
+    string leader_grpc_address = 4;
 }
 
 message GetRequest {
@@ -57,7 +62,12 @@ message DeleteResponse {
     string error = 2;
     // leader_hint is the address of the current Raft leader, set only when
     // success is false because this node is not the leader of a cluster.
+    // It is the leader's Raft (--raft-bind) address, not its gRPC address.
     string leader_hint = 3;
+    // leader_grpc_address is the current leader's gRPC address (from the
+    // server's --grpc-peers), set alongside leader_hint when known. Clients
+    // retry the write against this address.
+    string leader_grpc_address = 4;
 }
 
 message StreamGetRequest {
@@ -93,5 +103,8 @@ message ClusterStatusResponse {
     repeated string peers = 6;
     uint64 term = 7;
     uint64 last_applied_index = 8;
+    // leader_grpc_address is the current leader's gRPC address, when the
+    // server was started with --grpc-peers and a leader is known.
+    string leader_grpc_address = 9;
 }
 
