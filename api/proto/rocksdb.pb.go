@@ -87,9 +87,14 @@ type PutResponse struct {
 	Error   string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
 	// leader_hint is the address of the current Raft leader, set only when
 	// success is false because this node is not the leader of a cluster.
-	LeaderHint    string `protobuf:"bytes,3,opt,name=leader_hint,json=leaderHint,proto3" json:"leader_hint,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// It is the leader's Raft (--raft-bind) address, not its gRPC address.
+	LeaderHint string `protobuf:"bytes,3,opt,name=leader_hint,json=leaderHint,proto3" json:"leader_hint,omitempty"`
+	// leader_grpc_address is the current leader's gRPC address (from the
+	// server's --grpc-peers), set alongside leader_hint when known. Clients
+	// retry the write against this address.
+	LeaderGrpcAddress string `protobuf:"bytes,4,opt,name=leader_grpc_address,json=leaderGrpcAddress,proto3" json:"leader_grpc_address,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *PutResponse) Reset() {
@@ -139,6 +144,13 @@ func (x *PutResponse) GetError() string {
 func (x *PutResponse) GetLeaderHint() string {
 	if x != nil {
 		return x.LeaderHint
+	}
+	return ""
+}
+
+func (x *PutResponse) GetLeaderGrpcAddress() string {
+	if x != nil {
+		return x.LeaderGrpcAddress
 	}
 	return ""
 }
@@ -313,9 +325,14 @@ type DeleteResponse struct {
 	Error   string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
 	// leader_hint is the address of the current Raft leader, set only when
 	// success is false because this node is not the leader of a cluster.
-	LeaderHint    string `protobuf:"bytes,3,opt,name=leader_hint,json=leaderHint,proto3" json:"leader_hint,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// It is the leader's Raft (--raft-bind) address, not its gRPC address.
+	LeaderHint string `protobuf:"bytes,3,opt,name=leader_hint,json=leaderHint,proto3" json:"leader_hint,omitempty"`
+	// leader_grpc_address is the current leader's gRPC address (from the
+	// server's --grpc-peers), set alongside leader_hint when known. Clients
+	// retry the write against this address.
+	LeaderGrpcAddress string `protobuf:"bytes,4,opt,name=leader_grpc_address,json=leaderGrpcAddress,proto3" json:"leader_grpc_address,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *DeleteResponse) Reset() {
@@ -365,6 +382,13 @@ func (x *DeleteResponse) GetError() string {
 func (x *DeleteResponse) GetLeaderHint() string {
 	if x != nil {
 		return x.LeaderHint
+	}
+	return ""
+}
+
+func (x *DeleteResponse) GetLeaderGrpcAddress() string {
+	if x != nil {
+		return x.LeaderGrpcAddress
 	}
 	return ""
 }
@@ -612,8 +636,11 @@ type ClusterStatusResponse struct {
 	Peers            []string `protobuf:"bytes,6,rep,name=peers,proto3" json:"peers,omitempty"`
 	Term             uint64   `protobuf:"varint,7,opt,name=term,proto3" json:"term,omitempty"`
 	LastAppliedIndex uint64   `protobuf:"varint,8,opt,name=last_applied_index,json=lastAppliedIndex,proto3" json:"last_applied_index,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// leader_grpc_address is the current leader's gRPC address, when the
+	// server was started with --grpc-peers and a leader is known.
+	LeaderGrpcAddress string `protobuf:"bytes,9,opt,name=leader_grpc_address,json=leaderGrpcAddress,proto3" json:"leader_grpc_address,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ClusterStatusResponse) Reset() {
@@ -702,6 +729,13 @@ func (x *ClusterStatusResponse) GetLastAppliedIndex() uint64 {
 	return 0
 }
 
+func (x *ClusterStatusResponse) GetLeaderGrpcAddress() string {
+	if x != nil {
+		return x.LeaderGrpcAddress
+	}
+	return ""
+}
+
 var File_api_proto_rocksdb_proto protoreflect.FileDescriptor
 
 const file_api_proto_rocksdb_proto_rawDesc = "" +
@@ -711,12 +745,13 @@ const file_api_proto_rocksdb_proto_rawDesc = "" +
 	"PutRequest\x12#\n" +
 	"\rdatabase_name\x18\x01 \x01(\tR\fdatabaseName\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x03 \x01(\fR\x05value\"^\n" +
+	"\x05value\x18\x03 \x01(\fR\x05value\"\x8e\x01\n" +
 	"\vPutResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12\x1f\n" +
 	"\vleader_hint\x18\x03 \x01(\tR\n" +
-	"leaderHint\"C\n" +
+	"leaderHint\x12.\n" +
+	"\x13leader_grpc_address\x18\x04 \x01(\tR\x11leaderGrpcAddress\"C\n" +
 	"\n" +
 	"GetRequest\x12#\n" +
 	"\rdatabase_name\x18\x01 \x01(\tR\fdatabaseName\x12\x10\n" +
@@ -727,12 +762,13 @@ const file_api_proto_rocksdb_proto_rawDesc = "" +
 	"\x05error\x18\x03 \x01(\tR\x05error\"F\n" +
 	"\rDeleteRequest\x12#\n" +
 	"\rdatabase_name\x18\x01 \x01(\tR\fdatabaseName\x12\x10\n" +
-	"\x03key\x18\x02 \x01(\tR\x03key\"a\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key\"\x91\x01\n" +
 	"\x0eDeleteResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12\x1f\n" +
 	"\vleader_hint\x18\x03 \x01(\tR\n" +
-	"leaderHint\"\x81\x01\n" +
+	"leaderHint\x12.\n" +
+	"\x13leader_grpc_address\x18\x04 \x01(\tR\x11leaderGrpcAddress\"\x81\x01\n" +
 	"\x10StreamGetRequest\x12#\n" +
 	"\rdatabase_name\x18\x01 \x01(\tR\fdatabaseName\x12\x18\n" +
 	"\x06prefix\x18\x02 \x01(\tH\x00R\x06prefix\x12%\n" +
@@ -744,7 +780,7 @@ const file_api_proto_rocksdb_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\fR\x05value\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\"\x16\n" +
-	"\x14ClusterStatusRequest\"\x8b\x02\n" +
+	"\x14ClusterStatusRequest\"\xbb\x02\n" +
 	"\x15ClusterStatusResponse\x12'\n" +
 	"\x0fcluster_enabled\x18\x01 \x01(\bR\x0eclusterEnabled\x12\x17\n" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12\x14\n" +
@@ -753,7 +789,8 @@ const file_api_proto_rocksdb_proto_rawDesc = "" +
 	"\x0eleader_address\x18\x05 \x01(\tR\rleaderAddress\x12\x14\n" +
 	"\x05peers\x18\x06 \x03(\tR\x05peers\x12\x12\n" +
 	"\x04term\x18\a \x01(\x04R\x04term\x12,\n" +
-	"\x12last_applied_index\x18\b \x01(\x04R\x10lastAppliedIndex2\xcf\x02\n" +
+	"\x12last_applied_index\x18\b \x01(\x04R\x10lastAppliedIndex\x12.\n" +
+	"\x13leader_grpc_address\x18\t \x01(\tR\x11leaderGrpcAddress2\xcf\x02\n" +
 	"\x0eRocksDBService\x122\n" +
 	"\x03Put\x12\x13.rocksdb.PutRequest\x1a\x14.rocksdb.PutResponse\"\x00\x122\n" +
 	"\x03Get\x12\x13.rocksdb.GetRequest\x1a\x14.rocksdb.GetResponse\"\x00\x12;\n" +

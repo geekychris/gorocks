@@ -92,9 +92,12 @@ Key properties:
   serving directly from local RocksDB on whichever node receives them
   (eventually consistent, exactly as in standalone mode).
 - **Writes require the leader.** A `Put`/`Delete` sent to a non-leader node
-  is rejected with `success=false` and a `leader_hint` (the current
-  leader's `--raft-bind` address) that a client can retry against. There is
-  no automatic request forwarding.
+  is rejected with `success=false`, `error="not leader"`, a `leader_hint`
+  (the current leader's `--raft-bind` address) and, when the server was
+  started with `--grpc-peers`, `leader_grpc_address` (the leader's gRPC
+  address). The server does not forward the request; the client retries
+  it against the leader — see [Following the leader on
+  writes](#following-the-leader-on-writes).
 - **Static membership only.** The cluster's member set is fixed at startup
   via `--raft-peers`; there is no API to add or remove a node from a live
   cluster. Growing or shrinking the cluster means re-bootstrapping it.
@@ -110,6 +113,7 @@ Key properties:
 - `--raft-bind`: `host:port` this node's Raft transport listens on — distinct from `--port`, which still serves gRPC (required with `--raft-peers`)
 - `--raft-data-dir`: directory for Raft's log/stable-store/snapshot data (default `<db-path>/_raft`)
 - `--raft-peers`: comma-separated `id=host:port` list of the *entire* static initial cluster membership, including this node itself, e.g. `node1=10.0.0.1:7000,node2=10.0.0.2:7000,node3=10.0.0.3:7000`. Omit to run without clustering, exactly as before.
+- `--grpc-peers`: comma-separated `id=host:port` list of every node's **gRPC** address, keyed by the same IDs as `--raft-peers`, e.g. `node1=10.0.0.1:50051,node2=10.0.0.2:50051,node3=10.0.0.3:50051`. Optional; when set, a non-leader returns the leader's gRPC address in `leader_grpc_address` (and `ClusterStatus` reports it too), so clients can follow it without knowing the cluster's layout. Use addresses clients can reach.
 - `--raft-bootstrap`: seed a brand-new cluster using `--raft-peers` as its initial configuration. Set this on **every** node the first time a cluster is formed (the Raft library's documented bootstrap pattern — each node bootstraps its own empty log with the identical configuration); never set it again afterward, and never set it when a node is rejoining a cluster that has already committed entries.
 
 ### One-time bootstrap procedure
@@ -123,12 +127,44 @@ Key properties:
    (or leave it `false`) — the cluster's membership and log already exist
    on disk under `--raft-data-dir`.
 
+### Following the leader on writes
+
+`leader_hint` is a Raft address (e.g. `10.0.0.2:7000`), which is not the
+port gRPC listens on, so a client cannot dial it. Start every node with
+the same `--grpc-peers` and the server also returns
+`leader_grpc_address`, the leader's gRPC address.
+
+The Go package `rocksdb-service/api/client` (used by `api/cmd/client`)
+retries a `Put`/`Delete` rejected with `not leader` against that address:
+
+```go
+c := client.New("10.0.0.1:50051", client.Options{}) // any node
+defer c.Close()
+resp, err := c.Put(ctx, &pb.PutRequest{DatabaseName: "default", Key: "k", Value: v})
+```
+
+- A redirect to a node not yet tried in this call is sent at once; when
+  there is no leader yet, or the hint points somewhere already tried
+  (stale during an election), it backs off (100ms doubling to 1s).
+- It stops after `MaxAttempts` requests (default 5) or `Timeout` (default
+  10s, and the caller's context deadline), returning an error wrapping
+  `client.ErrRetriesExhausted`, so a stale hint or a cluster with no
+  leader never loops forever.
+- If the hinted leader is unreachable it goes back to the node it was
+  first given, which can report the new leader.
+- A failed write that is not about leadership (a database error) is
+  returned as is, not retried. Retrying `Put`/`Delete` is safe because
+  both are idempotent.
+- The client remembers the leader, so later writes go straight to it.
+- For servers without `--grpc-peers`, `Options.ResolveLeader` (the CLI's
+  `-leader-map raft=grpc,...`) maps the Raft hint to a gRPC address.
+
 ### Limitations
 
 - No dynamic membership changes (join/leave a live cluster) — adding or
   removing a node requires re-bootstrapping.
-- No client-side auto-retry on a `leader_hint` — `api/cmd/client` does not
-  yet follow one automatically.
+- The Kubernetes entrypoint (`cmd/k8s-entrypoint`) does not set
+  `--grpc-peers` yet, so pods return only the Raft `leader_hint`.
 - No TLS on the Raft transport — it is plaintext TCP, matching this
   project's existing unauthenticated gRPC service.
 - See [`deploy/k8s/README.md`](deploy/k8s/README.md) for running a cluster

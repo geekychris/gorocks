@@ -38,7 +38,28 @@ type server struct {
 	// case Put/Delete require leadership and go through Raft instead of
 	// calling dbManager directly.
 	node *cluster.Node
+
+	// grpcPeers maps each cluster node's Raft server ID to its gRPC
+	// host:port, from --grpc-peers. It lets a non-leader tell a client
+	// where to retry a write (leader_grpc_address), since leader_hint is
+	// the leader's Raft address. Nil when --grpc-peers is not set.
+	grpcPeers map[string]string
 }
+
+// leaderHints returns the current leader's Raft address and, when
+// --grpc-peers names it, its gRPC address. Either may be "" (no known
+// leader, or no gRPC address configured for it).
+func (s *server) leaderHints() (raftAddr, grpcAddr string) {
+	raftAddr, id := s.node.Leader()
+	if id != "" {
+		grpcAddr = s.grpcPeers[id]
+	}
+	return raftAddr, grpcAddr
+}
+
+// notLeaderError is the Error text of a Put/Delete rejected because this
+// node is not the cluster leader. Clients match on it to retry elsewhere.
+const notLeaderError = "not leader"
 
 func (s *server) Put(ctx context.Context, req *pb.PutRequest) (*pb.PutResponse, error) {
 	if s.node == nil {
@@ -53,12 +74,14 @@ func (s *server) Put(ctx context.Context, req *pb.PutRequest) (*pb.PutResponse, 
 	}
 
 	if !s.node.IsLeader() {
-		return &pb.PutResponse{Success: false, Error: "not leader", LeaderHint: s.node.LeaderHint()}, nil
+		hint, grpcAddr := s.leaderHints()
+		return &pb.PutResponse{Success: false, Error: notLeaderError, LeaderHint: hint, LeaderGrpcAddress: grpcAddr}, nil
 	}
 
 	cmd := cluster.Command{Op: cluster.OpPut, DatabaseName: req.DatabaseName, Key: req.Key, Value: req.Value}
 	if err := s.node.Apply(cmd, applyTimeout); err != nil {
-		return &pb.PutResponse{Success: false, Error: err.Error(), LeaderHint: s.node.LeaderHint()}, nil
+		hint, grpcAddr := s.leaderHints()
+		return &pb.PutResponse{Success: false, Error: err.Error(), LeaderHint: hint, LeaderGrpcAddress: grpcAddr}, nil
 	}
 	return &pb.PutResponse{Success: true}, nil
 }
@@ -88,12 +111,14 @@ func (s *server) Delete(ctx context.Context, req *pb.DeleteRequest) (*pb.DeleteR
 	}
 
 	if !s.node.IsLeader() {
-		return &pb.DeleteResponse{Success: false, Error: "not leader", LeaderHint: s.node.LeaderHint()}, nil
+		hint, grpcAddr := s.leaderHints()
+		return &pb.DeleteResponse{Success: false, Error: notLeaderError, LeaderHint: hint, LeaderGrpcAddress: grpcAddr}, nil
 	}
 
 	cmd := cluster.Command{Op: cluster.OpDelete, DatabaseName: req.DatabaseName, Key: req.Key}
 	if err := s.node.Apply(cmd, applyTimeout); err != nil {
-		return &pb.DeleteResponse{Success: false, Error: err.Error(), LeaderHint: s.node.LeaderHint()}, nil
+		hint, grpcAddr := s.leaderHints()
+		return &pb.DeleteResponse{Success: false, Error: err.Error(), LeaderHint: hint, LeaderGrpcAddress: grpcAddr}, nil
 	}
 	return &pb.DeleteResponse{Success: true}, nil
 }
@@ -108,14 +133,15 @@ func (s *server) ClusterStatus(ctx context.Context, req *pb.ClusterStatusRequest
 
 	st := s.node.Status()
 	return &pb.ClusterStatusResponse{
-		ClusterEnabled:   true,
-		NodeId:           st.NodeID,
-		State:            st.State,
-		LeaderId:         st.LeaderID,
-		LeaderAddress:    st.LeaderAddress,
-		Peers:            st.Peers,
-		Term:             st.Term,
-		LastAppliedIndex: st.LastAppliedIndex,
+		ClusterEnabled:    true,
+		NodeId:            st.NodeID,
+		State:             st.State,
+		LeaderId:          st.LeaderID,
+		LeaderAddress:     st.LeaderAddress,
+		Peers:             st.Peers,
+		Term:              st.Term,
+		LastAppliedIndex:  st.LastAppliedIndex,
+		LeaderGrpcAddress: s.grpcPeers[st.LeaderID],
 	}, nil
 }
 
@@ -163,6 +189,7 @@ func main() {
 		raftDataDir         = flag.String("raft-data-dir", "", "Directory for Raft log/snapshot data. Defaults to <db-path>/_raft")
 		raftPeers           = flag.String("raft-peers", "", "Comma-separated id=host:port list of the static initial cluster membership, including this node. Omit to run without clustering/leader election, exactly as before")
 		raftBootstrap       = flag.Bool("raft-bootstrap", false, "Bootstrap a brand new cluster with --raft-peers as its initial configuration. Set on exactly one node per fresh cluster")
+		grpcPeers           = flag.String("grpc-peers", "", "Comma-separated id=host:port list of every cluster node's gRPC address, keyed by --raft-node-id. Lets a non-leader return the leader's gRPC address (leader_grpc_address) so clients can retry writes there")
 	)
 	flag.Parse()
 
@@ -177,6 +204,7 @@ func main() {
 	}
 
 	var node *cluster.Node
+	var grpcPeerMap map[string]string
 	if *raftPeers != "" {
 		peers, err := parseRaftPeers(*raftPeers)
 		if err != nil {
@@ -187,6 +215,18 @@ func main() {
 		}
 		if *raftBind == "" {
 			log.Fatalf("--raft-bind is required when --raft-peers is set")
+		}
+
+		if *grpcPeers != "" {
+			grpcPeerMap, err = parseGRPCPeers(*grpcPeers)
+			if err != nil {
+				log.Fatalf("Invalid --grpc-peers: %v", err)
+			}
+			for _, p := range peers {
+				if _, ok := grpcPeerMap[p.ID]; !ok {
+					log.Printf("Warning: --grpc-peers has no entry for raft peer %q; clients cannot be redirected to it", p.ID)
+				}
+			}
 		}
 
 		dataDir := *raftDataDir
@@ -221,7 +261,7 @@ func main() {
 	}
 
 	s := grpc.NewServer()
-	pb.RegisterRocksDBServiceServer(s, &server{dbManager: dbManager, node: node})
+	pb.RegisterRocksDBServiceServer(s, &server{dbManager: dbManager, node: node, grpcPeers: grpcPeerMap})
 
 	healthServer := grpchealth.NewServer()
 	healthgrpc.RegisterHealthServer(s, healthServer)
@@ -281,6 +321,23 @@ func parseRaftPeers(s string) ([]cluster.PeerConfig, error) {
 		return nil, fmt.Errorf("no peers specified")
 	}
 	return peers, nil
+}
+
+// parseGRPCPeers parses --grpc-peers, a comma-separated id=host:port list
+// of each cluster node's gRPC address, into a map keyed by node ID.
+func parseGRPCPeers(s string) (map[string]string, error) {
+	peers, err := parseRaftPeers(s)
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[string]string, len(peers))
+	for _, p := range peers {
+		if _, dup := m[p.ID]; dup {
+			return nil, fmt.Errorf("duplicate peer id %q", p.ID)
+		}
+		m[p.ID] = p.Address
+	}
+	return m, nil
 }
 
 // splitNames parses a comma-separated list of database names, trimming
