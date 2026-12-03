@@ -5,4 +5,4 @@ commands:
   lint: go vet ./... && test -z "$(gofmt -l . | grep -v '^vendor/')"
   verify: go vet ./... && go build ./... && go test -count=1 ./...
 environment:
-  capabilities: [go-1.23, rocksdb]
+  capabilities: [go-1.26, rocksdb]
