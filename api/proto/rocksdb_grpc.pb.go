@@ -19,11 +19,13 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	RocksDBService_Put_FullMethodName           = "/rocksdb.RocksDBService/Put"
-	RocksDBService_Get_FullMethodName           = "/rocksdb.RocksDBService/Get"
-	RocksDBService_Delete_FullMethodName        = "/rocksdb.RocksDBService/Delete"
-	RocksDBService_StreamGet_FullMethodName     = "/rocksdb.RocksDBService/StreamGet"
-	RocksDBService_ClusterStatus_FullMethodName = "/rocksdb.RocksDBService/ClusterStatus"
+	RocksDBService_Put_FullMethodName                 = "/rocksdb.RocksDBService/Put"
+	RocksDBService_Get_FullMethodName                 = "/rocksdb.RocksDBService/Get"
+	RocksDBService_Delete_FullMethodName              = "/rocksdb.RocksDBService/Delete"
+	RocksDBService_StreamGet_FullMethodName           = "/rocksdb.RocksDBService/StreamGet"
+	RocksDBService_ClusterStatus_FullMethodName       = "/rocksdb.RocksDBService/ClusterStatus"
+	RocksDBService_AddClusterMember_FullMethodName    = "/rocksdb.RocksDBService/AddClusterMember"
+	RocksDBService_RemoveClusterMember_FullMethodName = "/rocksdb.RocksDBService/RemoveClusterMember"
 )
 
 // RocksDBServiceClient is the client API for RocksDBService service.
@@ -42,6 +44,16 @@ type RocksDBServiceClient interface {
 	// Only meaningful when the server was started with --raft-peers; a
 	// non-clustered server returns a response with cluster_enabled=false.
 	ClusterStatus(ctx context.Context, in *ClusterStatusRequest, opts ...grpc.CallOption) (*ClusterStatusResponse, error)
+	// AddClusterMember adds a voting member to the live Raft cluster. Must
+	// be sent to the leader; a non-leader returns success=false,
+	// error="not leader" and a leader hint. Adding an existing member with
+	// the same id and address is a no-op. The new node must already be
+	// running (without --raft-bootstrap) before this is called.
+	AddClusterMember(ctx context.Context, in *AddClusterMemberRequest, opts ...grpc.CallOption) (*AddClusterMemberResponse, error)
+	// RemoveClusterMember removes a member from the live Raft cluster. Must
+	// be sent to the leader (which may remove itself and step down).
+	// Removing an unknown node_id is a no-op.
+	RemoveClusterMember(ctx context.Context, in *RemoveClusterMemberRequest, opts ...grpc.CallOption) (*RemoveClusterMemberResponse, error)
 }
 
 type rocksDBServiceClient struct {
@@ -111,6 +123,26 @@ func (c *rocksDBServiceClient) ClusterStatus(ctx context.Context, in *ClusterSta
 	return out, nil
 }
 
+func (c *rocksDBServiceClient) AddClusterMember(ctx context.Context, in *AddClusterMemberRequest, opts ...grpc.CallOption) (*AddClusterMemberResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AddClusterMemberResponse)
+	err := c.cc.Invoke(ctx, RocksDBService_AddClusterMember_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *rocksDBServiceClient) RemoveClusterMember(ctx context.Context, in *RemoveClusterMemberRequest, opts ...grpc.CallOption) (*RemoveClusterMemberResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveClusterMemberResponse)
+	err := c.cc.Invoke(ctx, RocksDBService_RemoveClusterMember_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // RocksDBServiceServer is the server API for RocksDBService service.
 // All implementations must embed UnimplementedRocksDBServiceServer
 // for forward compatibility.
@@ -127,6 +159,16 @@ type RocksDBServiceServer interface {
 	// Only meaningful when the server was started with --raft-peers; a
 	// non-clustered server returns a response with cluster_enabled=false.
 	ClusterStatus(context.Context, *ClusterStatusRequest) (*ClusterStatusResponse, error)
+	// AddClusterMember adds a voting member to the live Raft cluster. Must
+	// be sent to the leader; a non-leader returns success=false,
+	// error="not leader" and a leader hint. Adding an existing member with
+	// the same id and address is a no-op. The new node must already be
+	// running (without --raft-bootstrap) before this is called.
+	AddClusterMember(context.Context, *AddClusterMemberRequest) (*AddClusterMemberResponse, error)
+	// RemoveClusterMember removes a member from the live Raft cluster. Must
+	// be sent to the leader (which may remove itself and step down).
+	// Removing an unknown node_id is a no-op.
+	RemoveClusterMember(context.Context, *RemoveClusterMemberRequest) (*RemoveClusterMemberResponse, error)
 	mustEmbedUnimplementedRocksDBServiceServer()
 }
 
@@ -151,6 +193,12 @@ func (UnimplementedRocksDBServiceServer) StreamGet(*StreamGetRequest, grpc.Serve
 }
 func (UnimplementedRocksDBServiceServer) ClusterStatus(context.Context, *ClusterStatusRequest) (*ClusterStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ClusterStatus not implemented")
+}
+func (UnimplementedRocksDBServiceServer) AddClusterMember(context.Context, *AddClusterMemberRequest) (*AddClusterMemberResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AddClusterMember not implemented")
+}
+func (UnimplementedRocksDBServiceServer) RemoveClusterMember(context.Context, *RemoveClusterMemberRequest) (*RemoveClusterMemberResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveClusterMember not implemented")
 }
 func (UnimplementedRocksDBServiceServer) mustEmbedUnimplementedRocksDBServiceServer() {}
 func (UnimplementedRocksDBServiceServer) testEmbeddedByValue()                        {}
@@ -256,6 +304,42 @@ func _RocksDBService_ClusterStatus_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RocksDBService_AddClusterMember_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AddClusterMemberRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RocksDBServiceServer).AddClusterMember(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RocksDBService_AddClusterMember_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RocksDBServiceServer).AddClusterMember(ctx, req.(*AddClusterMemberRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RocksDBService_RemoveClusterMember_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveClusterMemberRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RocksDBServiceServer).RemoveClusterMember(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RocksDBService_RemoveClusterMember_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RocksDBServiceServer).RemoveClusterMember(ctx, req.(*RemoveClusterMemberRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // RocksDBService_ServiceDesc is the grpc.ServiceDesc for RocksDBService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -278,6 +362,14 @@ var RocksDBService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ClusterStatus",
 			Handler:    _RocksDBService_ClusterStatus_Handler,
+		},
+		{
+			MethodName: "AddClusterMember",
+			Handler:    _RocksDBService_AddClusterMember_Handler,
+		},
+		{
+			MethodName: "RemoveClusterMember",
+			Handler:    _RocksDBService_RemoveClusterMember_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

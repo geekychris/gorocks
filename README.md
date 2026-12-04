@@ -74,7 +74,7 @@ Start the service:
 - `--db-path`: Path to RocksDB data directory (default: /data/rocksdb)
 - `--db-names`: Comma-separated names of databases to open eagerly at startup and report health for (default: `default`)
 - `--health-check-interval`: Interval at which configured databases are probed for health (default: 10s)
-- `--raft-node-id`, `--raft-bind`, `--raft-data-dir`, `--raft-peers`, `--raft-bootstrap`: enable automated leader election and failover across a static cluster of nodes — see [Clustering](#clustering--automated-leader-election) below. All are optional; omitting `--raft-peers` runs exactly as a single standalone node, as before.
+- `--raft-node-id`, `--raft-bind`, `--raft-data-dir`, `--raft-peers`, `--raft-bootstrap`: enable automated leader election and failover across a cluster of nodes — see [Clustering](#clustering--automated-leader-election) below. All are optional; omitting `--raft-peers` runs exactly as a single standalone node, as before.
 
 ## Clustering / automated leader election
 
@@ -98,9 +98,10 @@ Key properties:
   address). The server does not forward the request; the client retries
   it against the leader — see [Following the leader on
   writes](#following-the-leader-on-writes).
-- **Static membership only.** The cluster's member set is fixed at startup
-  via `--raft-peers`; there is no API to add or remove a node from a live
-  cluster. Growing or shrinking the cluster means re-bootstrapping it.
+- **Membership is set at bootstrap, and can change on a live cluster.**
+  `--raft-peers` seeds the initial cluster; afterwards voters are added and
+  removed with the `AddClusterMember` / `RemoveClusterMember` RPCs — see
+  [Changing membership on a live cluster](#changing-membership-on-a-live-cluster).
 - **No split-brain writes.** Raft's quorum requirement means a leader that
   is partitioned away from the majority cannot commit new writes — a stale
   former leader on the minority side of a partition rejects writes (either
@@ -159,10 +160,73 @@ resp, err := c.Put(ctx, &pb.PutRequest{DatabaseName: "default", Key: "k", Value:
 - For servers without `--grpc-peers`, `Options.ResolveLeader` (the CLI's
   `-leader-map raft=grpc,...`) maps the Raft hint to a gRPC address.
 
+### Changing membership on a live cluster
+
+Voting members are added and removed through two gRPC RPCs on
+`rocksdb.RocksDBService`. Both must be sent to the **leader** (a non-leader
+replies `success=false, error="not leader"` plus `leader_hint` /
+`leader_grpc_address`, like `Put`/`Delete`; the server does not forward).
+No existing node is restarted.
+
+```bash
+# add a voter (node4 must already be running, see below)
+grpcurl -plaintext -proto api/proto/rocksdb.proto \
+  -d '{"node_id":"node4","raft_address":"10.0.0.4:7000"}' \
+  LEADER:50051 rocksdb.RocksDBService/AddClusterMember
+
+# remove a member
+grpcurl -plaintext -proto api/proto/rocksdb.proto \
+  -d '{"node_id":"node3"}' LEADER:50051 rocksdb.RocksDBService/RemoveClusterMember
+```
+
+Both responses return the resulting `peers` (`id=raft-address`).
+`ClusterStatus` shows the current membership on any node.
+
+**Join (grow).** Start the new node *before* calling `AddClusterMember`,
+with a **fresh, empty** `--raft-data-dir`, its own `--raft-node-id` /
+`--raft-bind`, `--raft-peers` set to at least its own `id=addr`, and
+**without** `--raft-bootstrap`. It idles as a follower with no election
+until the leader adds it, then catches up by log replay or snapshot
+install. Start it first: a down voter counts towards quorum (4 voters need
+3 up).
+
+**Leave (shrink / decommission).** Call `RemoveClusterMember` on the leader,
+then stop the removed node (a removed node that keeps running stops
+receiving heartbeats and may campaign). The leader may remove itself; it
+commits the change, steps down, and the rest elect a new leader. Removing an
+unknown id, or re-adding an existing member with the same id and address,
+is a no-op that succeeds.
+
+**Replace a permanently dead node.** With a 3-node cluster and one node
+gone for good:
+
+1. `RemoveClusterMember` for the dead node on the leader (the two
+   survivors are still a quorum).
+2. Start the replacement with a fresh `--raft-data-dir` (same or new
+   `--raft-node-id`; reuse an old id only after it has been removed).
+3. `AddClusterMember` for it on the leader; wait until `ClusterStatus`
+   shows it as a follower and its `last_applied_index` has caught up.
+
+Remove first, then add: adding first would raise quorum to 3 of 4 while the
+dead node is still counted. Between steps 1 and 3 the cluster has two
+voters and tolerates no further failure, so do it promptly.
+
+Change one member at a time and wait for each RPC to return.
+
 ### Limitations
 
-- No dynamic membership changes (join/leave a live cluster) — adding or
-  removing a node requires re-bootstrapping.
+- Membership changes are voter-only: no non-voting members, demotion or
+  leadership transfer, and no automatic dead-node detection or replacement.
+- There is nothing to rebalance: every node holds a full replica, and
+  there is no sharding. A joining node copies the whole dataset.
+- The membership RPCs are unauthenticated like the rest of the gRPC API;
+  restrict network access to the port.
+- `--grpc-peers` and `--raft-peers` are read at startup only. A node added
+  later has no `leader_grpc_address` until nodes are restarted with an
+  updated `--grpc-peers`.
+- Restarting a node does not re-apply `--raft-peers`; the committed Raft
+  configuration wins.
+
 - The Kubernetes entrypoint (`cmd/k8s-entrypoint`) does not set
   `--grpc-peers` yet, so pods return only the Raft `leader_hint`.
 - No TLS on the Raft transport — it is plaintext TCP, matching this

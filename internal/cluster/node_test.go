@@ -155,3 +155,38 @@ func statesOf(nodes []*Node) []raft.RaftState {
 	}
 	return states
 }
+
+// addNode starts one more node that is not part of any configuration
+// (Bootstrap=false, no Peers, empty store), connects its transport to every
+// existing node in both directions, and returns its index. The leader must
+// still AddVoter it before it takes part in the cluster.
+func (tc *testCluster) addNode() int {
+	tc.t.Helper()
+
+	heartbeat, election, lease := testTimeouts()
+
+	idx := len(tc.nodes)
+	id := nodeID(idx)
+	addr, trans := raft.NewInmemTransport(raft.ServerAddress(id))
+	for j, other := range tc.trans {
+		trans.Connect(raft.ServerAddress(nodeID(j)), other)
+		other.Connect(addr, trans)
+	}
+
+	store := newFakeStore()
+	node, err := New(Config{
+		NodeID:             id,
+		Bootstrap:          false,
+		Transport:          trans,
+		HeartbeatTimeout:   heartbeat,
+		ElectionTimeout:    election,
+		LeaderLeaseTimeout: lease,
+	}, store)
+	if err != nil {
+		tc.t.Fatalf("New() for joining node %d failed: %v", idx, err)
+	}
+	tc.nodes = append(tc.nodes, node)
+	tc.stores = append(tc.stores, store)
+	tc.trans = append(tc.trans, trans)
+	return idx
+}

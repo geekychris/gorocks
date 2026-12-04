@@ -145,6 +145,61 @@ func (s *server) ClusterStatus(ctx context.Context, req *pb.ClusterStatusRequest
 	}, nil
 }
 
+// membershipTimeout bounds how long an AddClusterMember/RemoveClusterMember
+// waits for the Raft configuration change to commit.
+const membershipTimeout = 10 * time.Second
+
+// membershipResult fills the fields shared by the Add/Remove responses.
+// err is the outcome of the node call (nil on success); non-leaders and
+// failures carry leader hints so callers can retry against the leader.
+func (s *server) membershipResult(err error) (success bool, errMsg, hint, grpcAddr string, peers []string) {
+	if err != nil {
+		hint, grpcAddr = s.leaderHints()
+		return false, err.Error(), hint, grpcAddr, nil
+	}
+	return true, "", "", "", s.node.Status().Peers
+}
+
+// membershipPrecheck returns a non-empty error message if the request
+// cannot be handled by this node (clustering off, or not the leader).
+func (s *server) membershipPrecheck() (errMsg, hint, grpcAddr string) {
+	if s.node == nil {
+		return "clustering is not enabled", "", ""
+	}
+	if !s.node.IsLeader() {
+		hint, grpcAddr = s.leaderHints()
+		return notLeaderError, hint, grpcAddr
+	}
+	return "", "", ""
+}
+
+// AddClusterMember adds a voting member to the live cluster. Like Put and
+// Delete it must be sent to the leader; failures are reported in the
+// response, not as gRPC errors.
+func (s *server) AddClusterMember(ctx context.Context, req *pb.AddClusterMemberRequest) (*pb.AddClusterMemberResponse, error) {
+	if msg, hint, grpcAddr := s.membershipPrecheck(); msg != "" {
+		return &pb.AddClusterMemberResponse{Error: msg, LeaderHint: hint, LeaderGrpcAddress: grpcAddr}, nil
+	}
+	if req.NodeId == "" || req.RaftAddress == "" {
+		return &pb.AddClusterMemberResponse{Error: "node_id and raft_address are required"}, nil
+	}
+	ok, msg, hint, grpcAddr, peers := s.membershipResult(s.node.AddVoter(req.NodeId, req.RaftAddress, membershipTimeout))
+	return &pb.AddClusterMemberResponse{Success: ok, Error: msg, LeaderHint: hint, LeaderGrpcAddress: grpcAddr, Peers: peers}, nil
+}
+
+// RemoveClusterMember removes a member from the live cluster. Must be sent
+// to the leader.
+func (s *server) RemoveClusterMember(ctx context.Context, req *pb.RemoveClusterMemberRequest) (*pb.RemoveClusterMemberResponse, error) {
+	if msg, hint, grpcAddr := s.membershipPrecheck(); msg != "" {
+		return &pb.RemoveClusterMemberResponse{Error: msg, LeaderHint: hint, LeaderGrpcAddress: grpcAddr}, nil
+	}
+	if req.NodeId == "" {
+		return &pb.RemoveClusterMemberResponse{Error: "node_id is required"}, nil
+	}
+	ok, msg, hint, grpcAddr, peers := s.membershipResult(s.node.RemoveServer(req.NodeId, membershipTimeout))
+	return &pb.RemoveClusterMemberResponse{Success: ok, Error: msg, LeaderHint: hint, LeaderGrpcAddress: grpcAddr, Peers: peers}, nil
+}
+
 func (s *server) StreamGet(req *pb.StreamGetRequest, stream pb.RocksDBService_StreamGetServer) error {
 	var ch chan db.KeyValuePair
 	var err error

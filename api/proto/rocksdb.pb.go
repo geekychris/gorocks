@@ -736,6 +736,254 @@ func (x *ClusterStatusResponse) GetLeaderGrpcAddress() string {
 	return ""
 }
 
+type AddClusterMemberRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	RaftAddress   string                 `protobuf:"bytes,2,opt,name=raft_address,json=raftAddress,proto3" json:"raft_address,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddClusterMemberRequest) Reset() {
+	*x = AddClusterMemberRequest{}
+	mi := &file_api_proto_rocksdb_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddClusterMemberRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddClusterMemberRequest) ProtoMessage() {}
+
+func (x *AddClusterMemberRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_rocksdb_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddClusterMemberRequest.ProtoReflect.Descriptor instead.
+func (*AddClusterMemberRequest) Descriptor() ([]byte, []int) {
+	return file_api_proto_rocksdb_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *AddClusterMemberRequest) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *AddClusterMemberRequest) GetRaftAddress() string {
+	if x != nil {
+		return x.RaftAddress
+	}
+	return ""
+}
+
+type AddClusterMemberResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Success           bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	Error             string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	LeaderHint        string                 `protobuf:"bytes,3,opt,name=leader_hint,json=leaderHint,proto3" json:"leader_hint,omitempty"`
+	LeaderGrpcAddress string                 `protobuf:"bytes,4,opt,name=leader_grpc_address,json=leaderGrpcAddress,proto3" json:"leader_grpc_address,omitempty"`
+	Peers             []string               `protobuf:"bytes,5,rep,name=peers,proto3" json:"peers,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *AddClusterMemberResponse) Reset() {
+	*x = AddClusterMemberResponse{}
+	mi := &file_api_proto_rocksdb_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddClusterMemberResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddClusterMemberResponse) ProtoMessage() {}
+
+func (x *AddClusterMemberResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_rocksdb_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddClusterMemberResponse.ProtoReflect.Descriptor instead.
+func (*AddClusterMemberResponse) Descriptor() ([]byte, []int) {
+	return file_api_proto_rocksdb_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *AddClusterMemberResponse) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *AddClusterMemberResponse) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *AddClusterMemberResponse) GetLeaderHint() string {
+	if x != nil {
+		return x.LeaderHint
+	}
+	return ""
+}
+
+func (x *AddClusterMemberResponse) GetLeaderGrpcAddress() string {
+	if x != nil {
+		return x.LeaderGrpcAddress
+	}
+	return ""
+}
+
+func (x *AddClusterMemberResponse) GetPeers() []string {
+	if x != nil {
+		return x.Peers
+	}
+	return nil
+}
+
+type RemoveClusterMemberRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveClusterMemberRequest) Reset() {
+	*x = RemoveClusterMemberRequest{}
+	mi := &file_api_proto_rocksdb_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveClusterMemberRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveClusterMemberRequest) ProtoMessage() {}
+
+func (x *RemoveClusterMemberRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_rocksdb_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveClusterMemberRequest.ProtoReflect.Descriptor instead.
+func (*RemoveClusterMemberRequest) Descriptor() ([]byte, []int) {
+	return file_api_proto_rocksdb_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *RemoveClusterMemberRequest) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+type RemoveClusterMemberResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Success           bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	Error             string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	LeaderHint        string                 `protobuf:"bytes,3,opt,name=leader_hint,json=leaderHint,proto3" json:"leader_hint,omitempty"`
+	LeaderGrpcAddress string                 `protobuf:"bytes,4,opt,name=leader_grpc_address,json=leaderGrpcAddress,proto3" json:"leader_grpc_address,omitempty"`
+	Peers             []string               `protobuf:"bytes,5,rep,name=peers,proto3" json:"peers,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *RemoveClusterMemberResponse) Reset() {
+	*x = RemoveClusterMemberResponse{}
+	mi := &file_api_proto_rocksdb_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveClusterMemberResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveClusterMemberResponse) ProtoMessage() {}
+
+func (x *RemoveClusterMemberResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_rocksdb_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveClusterMemberResponse.ProtoReflect.Descriptor instead.
+func (*RemoveClusterMemberResponse) Descriptor() ([]byte, []int) {
+	return file_api_proto_rocksdb_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *RemoveClusterMemberResponse) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *RemoveClusterMemberResponse) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *RemoveClusterMemberResponse) GetLeaderHint() string {
+	if x != nil {
+		return x.LeaderHint
+	}
+	return ""
+}
+
+func (x *RemoveClusterMemberResponse) GetLeaderGrpcAddress() string {
+	if x != nil {
+		return x.LeaderGrpcAddress
+	}
+	return ""
+}
+
+func (x *RemoveClusterMemberResponse) GetPeers() []string {
+	if x != nil {
+		return x.Peers
+	}
+	return nil
+}
+
 var File_api_proto_rocksdb_proto protoreflect.FileDescriptor
 
 const file_api_proto_rocksdb_proto_rawDesc = "" +
@@ -790,13 +1038,34 @@ const file_api_proto_rocksdb_proto_rawDesc = "" +
 	"\x05peers\x18\x06 \x03(\tR\x05peers\x12\x12\n" +
 	"\x04term\x18\a \x01(\x04R\x04term\x12,\n" +
 	"\x12last_applied_index\x18\b \x01(\x04R\x10lastAppliedIndex\x12.\n" +
-	"\x13leader_grpc_address\x18\t \x01(\tR\x11leaderGrpcAddress2\xcf\x02\n" +
+	"\x13leader_grpc_address\x18\t \x01(\tR\x11leaderGrpcAddress\"U\n" +
+	"\x17AddClusterMemberRequest\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12!\n" +
+	"\fraft_address\x18\x02 \x01(\tR\vraftAddress\"\xb1\x01\n" +
+	"\x18AddClusterMemberResponse\x12\x18\n" +
+	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x14\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\x12\x1f\n" +
+	"\vleader_hint\x18\x03 \x01(\tR\n" +
+	"leaderHint\x12.\n" +
+	"\x13leader_grpc_address\x18\x04 \x01(\tR\x11leaderGrpcAddress\x12\x14\n" +
+	"\x05peers\x18\x05 \x03(\tR\x05peers\"5\n" +
+	"\x1aRemoveClusterMemberRequest\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"\xb4\x01\n" +
+	"\x1bRemoveClusterMemberResponse\x12\x18\n" +
+	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x14\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\x12\x1f\n" +
+	"\vleader_hint\x18\x03 \x01(\tR\n" +
+	"leaderHint\x12.\n" +
+	"\x13leader_grpc_address\x18\x04 \x01(\tR\x11leaderGrpcAddress\x12\x14\n" +
+	"\x05peers\x18\x05 \x03(\tR\x05peers2\x8e\x04\n" +
 	"\x0eRocksDBService\x122\n" +
 	"\x03Put\x12\x13.rocksdb.PutRequest\x1a\x14.rocksdb.PutResponse\"\x00\x122\n" +
 	"\x03Get\x12\x13.rocksdb.GetRequest\x1a\x14.rocksdb.GetResponse\"\x00\x12;\n" +
 	"\x06Delete\x12\x16.rocksdb.DeleteRequest\x1a\x17.rocksdb.DeleteResponse\"\x00\x12F\n" +
 	"\tStreamGet\x12\x19.rocksdb.StreamGetRequest\x1a\x1a.rocksdb.StreamGetResponse\"\x000\x01\x12P\n" +
-	"\rClusterStatus\x12\x1d.rocksdb.ClusterStatusRequest\x1a\x1e.rocksdb.ClusterStatusResponse\"\x00B\x1bZ\x19rocksdb-service/api/protob\x06proto3"
+	"\rClusterStatus\x12\x1d.rocksdb.ClusterStatusRequest\x1a\x1e.rocksdb.ClusterStatusResponse\"\x00\x12Y\n" +
+	"\x10AddClusterMember\x12 .rocksdb.AddClusterMemberRequest\x1a!.rocksdb.AddClusterMemberResponse\"\x00\x12b\n" +
+	"\x13RemoveClusterMember\x12#.rocksdb.RemoveClusterMemberRequest\x1a$.rocksdb.RemoveClusterMemberResponse\"\x00B\x1bZ\x19rocksdb-service/api/protob\x06proto3"
 
 var (
 	file_api_proto_rocksdb_proto_rawDescOnce sync.Once
@@ -810,19 +1079,23 @@ func file_api_proto_rocksdb_proto_rawDescGZIP() []byte {
 	return file_api_proto_rocksdb_proto_rawDescData
 }
 
-var file_api_proto_rocksdb_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_api_proto_rocksdb_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_api_proto_rocksdb_proto_goTypes = []any{
-	(*PutRequest)(nil),            // 0: rocksdb.PutRequest
-	(*PutResponse)(nil),           // 1: rocksdb.PutResponse
-	(*GetRequest)(nil),            // 2: rocksdb.GetRequest
-	(*GetResponse)(nil),           // 3: rocksdb.GetResponse
-	(*DeleteRequest)(nil),         // 4: rocksdb.DeleteRequest
-	(*DeleteResponse)(nil),        // 5: rocksdb.DeleteResponse
-	(*StreamGetRequest)(nil),      // 6: rocksdb.StreamGetRequest
-	(*KeySet)(nil),                // 7: rocksdb.KeySet
-	(*StreamGetResponse)(nil),     // 8: rocksdb.StreamGetResponse
-	(*ClusterStatusRequest)(nil),  // 9: rocksdb.ClusterStatusRequest
-	(*ClusterStatusResponse)(nil), // 10: rocksdb.ClusterStatusResponse
+	(*PutRequest)(nil),                  // 0: rocksdb.PutRequest
+	(*PutResponse)(nil),                 // 1: rocksdb.PutResponse
+	(*GetRequest)(nil),                  // 2: rocksdb.GetRequest
+	(*GetResponse)(nil),                 // 3: rocksdb.GetResponse
+	(*DeleteRequest)(nil),               // 4: rocksdb.DeleteRequest
+	(*DeleteResponse)(nil),              // 5: rocksdb.DeleteResponse
+	(*StreamGetRequest)(nil),            // 6: rocksdb.StreamGetRequest
+	(*KeySet)(nil),                      // 7: rocksdb.KeySet
+	(*StreamGetResponse)(nil),           // 8: rocksdb.StreamGetResponse
+	(*ClusterStatusRequest)(nil),        // 9: rocksdb.ClusterStatusRequest
+	(*ClusterStatusResponse)(nil),       // 10: rocksdb.ClusterStatusResponse
+	(*AddClusterMemberRequest)(nil),     // 11: rocksdb.AddClusterMemberRequest
+	(*AddClusterMemberResponse)(nil),    // 12: rocksdb.AddClusterMemberResponse
+	(*RemoveClusterMemberRequest)(nil),  // 13: rocksdb.RemoveClusterMemberRequest
+	(*RemoveClusterMemberResponse)(nil), // 14: rocksdb.RemoveClusterMemberResponse
 }
 var file_api_proto_rocksdb_proto_depIdxs = []int32{
 	7,  // 0: rocksdb.StreamGetRequest.keys:type_name -> rocksdb.KeySet
@@ -831,13 +1104,17 @@ var file_api_proto_rocksdb_proto_depIdxs = []int32{
 	4,  // 3: rocksdb.RocksDBService.Delete:input_type -> rocksdb.DeleteRequest
 	6,  // 4: rocksdb.RocksDBService.StreamGet:input_type -> rocksdb.StreamGetRequest
 	9,  // 5: rocksdb.RocksDBService.ClusterStatus:input_type -> rocksdb.ClusterStatusRequest
-	1,  // 6: rocksdb.RocksDBService.Put:output_type -> rocksdb.PutResponse
-	3,  // 7: rocksdb.RocksDBService.Get:output_type -> rocksdb.GetResponse
-	5,  // 8: rocksdb.RocksDBService.Delete:output_type -> rocksdb.DeleteResponse
-	8,  // 9: rocksdb.RocksDBService.StreamGet:output_type -> rocksdb.StreamGetResponse
-	10, // 10: rocksdb.RocksDBService.ClusterStatus:output_type -> rocksdb.ClusterStatusResponse
-	6,  // [6:11] is the sub-list for method output_type
-	1,  // [1:6] is the sub-list for method input_type
+	11, // 6: rocksdb.RocksDBService.AddClusterMember:input_type -> rocksdb.AddClusterMemberRequest
+	13, // 7: rocksdb.RocksDBService.RemoveClusterMember:input_type -> rocksdb.RemoveClusterMemberRequest
+	1,  // 8: rocksdb.RocksDBService.Put:output_type -> rocksdb.PutResponse
+	3,  // 9: rocksdb.RocksDBService.Get:output_type -> rocksdb.GetResponse
+	5,  // 10: rocksdb.RocksDBService.Delete:output_type -> rocksdb.DeleteResponse
+	8,  // 11: rocksdb.RocksDBService.StreamGet:output_type -> rocksdb.StreamGetResponse
+	10, // 12: rocksdb.RocksDBService.ClusterStatus:output_type -> rocksdb.ClusterStatusResponse
+	12, // 13: rocksdb.RocksDBService.AddClusterMember:output_type -> rocksdb.AddClusterMemberResponse
+	14, // 14: rocksdb.RocksDBService.RemoveClusterMember:output_type -> rocksdb.RemoveClusterMemberResponse
+	8,  // [8:15] is the sub-list for method output_type
+	1,  // [1:8] is the sub-list for method input_type
 	1,  // [1:1] is the sub-list for extension type_name
 	1,  // [1:1] is the sub-list for extension extendee
 	0,  // [0:1] is the sub-list for field type_name
@@ -858,7 +1135,7 @@ func file_api_proto_rocksdb_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_rocksdb_proto_rawDesc), len(file_api_proto_rocksdb_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
