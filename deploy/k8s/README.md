@@ -68,8 +68,10 @@ of silently deploying a broken cluster.
 See `internal/cluster/` for the Raft implementation itself and the
 top-level README's [Clustering](../../README.md#clustering--automated-leader-election)
 section for the flags, guarantees, and limitations this manifest relies on —
-in particular, membership is **static**: it is fixed at bootstrap time via
-`--raft-peers` and cannot be changed on a live cluster.
+in particular, `--raft-peers` only seeds membership at bootstrap time; later
+changes go through the `AddClusterMember`/`RemoveClusterMember` RPCs (see
+[Changing membership](../../README.md#changing-membership-on-a-live-cluster)).
+This manifest does not automate that.
 
 ## One-time bootstrap of a fresh cluster
 
@@ -267,17 +269,14 @@ code.
   bootstrapped and `RAFT_BOOTSTRAP` has been flipped back to `"false"`: a
   restarted pod keeps its name, DNS, and persistent volume, so it rejoins
   the existing Raft log rather than forming a new cluster.
-- **Changing `spec.replicas` is unsafe and unsupported.** Membership is
-  static and fixed at bootstrap time (see [Limitations](../../README.md#limitations)
-  in the top-level README) — `internal/cluster` has no live
-  join/leave API. Scaling the StatefulSet up or down only changes how many
-  pods exist; it does not add or remove Raft voters, and a new pod's
-  `RAFT_REPLICAS`-derived `--raft-peers` would disagree with the already-
-  committed configuration on the existing nodes. Growing or shrinking this
-  cluster requires a full re-bootstrap: deprovision the StatefulSet's
-  PersistentVolumeClaims, run `./deploy.sh --replicas N` with the new count
-  (which keeps `spec.replicas` and `RAFT_REPLICAS` in lockstep for you),
-  and repeat the one-time bootstrap procedure above against an empty
-  cluster. `--replicas` is only ever consumed at that fresh-bootstrap
-  moment -- it is not a way to rescale a cluster that is already running.
-  There is no online/dynamic-membership path today.
+- **Changing `spec.replicas` does not change Raft membership.** Scaling the
+  StatefulSet only changes how many pods exist; it does not add or remove
+  Raft voters, and `RAFT_REPLICAS`-derived `--raft-peers` is only consulted
+  at bootstrap. To grow or shrink a running cluster, use the membership
+  RPCs described in the top-level README
+  ([procedure](../../README.md#changing-membership-on-a-live-cluster)) by
+  hand, in step with `spec.replicas`: for scale-up, the new pod (fresh PVC,
+  no `RAFT_BOOTSTRAP`) must be running before `AddClusterMember`; for
+  scale-down, call `RemoveClusterMember` *before* lowering `spec.replicas`
+  (and remove the highest ordinal first). `./deploy.sh --replicas` is only
+  for a fresh bootstrap. No automation exists for this yet.

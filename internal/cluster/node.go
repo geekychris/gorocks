@@ -12,8 +12,9 @@ import (
 	raftboltdb "github.com/hashicorp/raft-boltdb/v2"
 )
 
-// PeerConfig identifies one member of the static initial cluster
-// membership, including the local node itself.
+// PeerConfig identifies one member of the initial cluster membership,
+// including the local node itself. Membership can change later via
+// Node.AddVoter / Node.RemoveServer.
 type PeerConfig struct {
 	ID      string
 	Address string // host:port that the Raft transport binds/dials
@@ -33,8 +34,9 @@ type Config struct {
 	// of touching disk — intended for tests, never for production.
 	DataDir string
 
-	// Peers is the static initial cluster membership, including this node.
-	// Only used when Bootstrap is true.
+	// Peers is the initial cluster membership, including this node. Only
+	// used when Bootstrap is true; a node joining a live cluster leaves
+	// Bootstrap false and is added by the leader via AddVoter.
 	Peers []PeerConfig
 
 	// Bootstrap, when true, seeds a brand new cluster with Peers as its
@@ -219,6 +221,44 @@ func (n *Node) Apply(cmd Command, timeout time.Duration) error {
 
 	if applyErr, ok := future.Response().(error); ok && applyErr != nil {
 		return fmt.Errorf("cluster: command rejected by state machine: %w", applyErr)
+	}
+	return nil
+}
+
+func validateMember(id, address string, needAddress bool) error {
+	if id == "" {
+		return fmt.Errorf("cluster: node id is required")
+	}
+	if needAddress && address == "" {
+		return fmt.Errorf("cluster: raft address is required")
+	}
+	return nil
+}
+
+// AddVoter adds (or re-adds, idempotently) a voting member to the live
+// cluster. It must be called on the leader; on any other node the returned
+// error wraps raft.ErrNotLeader. It blocks until the configuration change
+// is committed or timeout elapses (0 means no timeout). The new node must
+// already be running (Bootstrap=false) so it can receive replication.
+func (n *Node) AddVoter(id, address string, timeout time.Duration) error {
+	if err := validateMember(id, address, true); err != nil {
+		return err
+	}
+	if err := n.raft.AddVoter(raft.ServerID(id), raft.ServerAddress(address), 0, timeout).Error(); err != nil {
+		return fmt.Errorf("cluster: add voter %s: %w", id, err)
+	}
+	return nil
+}
+
+// RemoveServer removes a member from the live cluster configuration. It
+// must be called on the leader (the leader may remove itself, in which case
+// it steps down after committing). Removing an unknown id is a no-op.
+func (n *Node) RemoveServer(id string, timeout time.Duration) error {
+	if err := validateMember(id, "", false); err != nil {
+		return err
+	}
+	if err := n.raft.RemoveServer(raft.ServerID(id), 0, timeout).Error(); err != nil {
+		return fmt.Errorf("cluster: remove server %s: %w", id, err)
 	}
 	return nil
 }

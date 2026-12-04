@@ -20,6 +20,18 @@ service RocksDBService {
     // Only meaningful when the server was started with --raft-peers; a
     // non-clustered server returns a response with cluster_enabled=false.
     rpc ClusterStatus(ClusterStatusRequest) returns (ClusterStatusResponse) {}
+
+    // AddClusterMember adds a voting member to the live Raft cluster. Must
+    // be sent to the leader; a non-leader returns success=false,
+    // error="not leader" and a leader hint. Adding an existing member with
+    // the same id and address is a no-op. The new node must already be
+    // running (without --raft-bootstrap) before this is called.
+    rpc AddClusterMember(AddClusterMemberRequest) returns (AddClusterMemberResponse) {}
+
+    // RemoveClusterMember removes a member from the live Raft cluster. Must
+    // be sent to the leader (which may remove itself and step down).
+    // Removing an unknown node_id is a no-op.
+    rpc RemoveClusterMember(RemoveClusterMemberRequest) returns (RemoveClusterMemberResponse) {}
 }
 
 message PutRequest {
@@ -108,3 +120,28 @@ message ClusterStatusResponse {
     string leader_grpc_address = 9;
 }
 
+
+message AddClusterMemberRequest {
+    string node_id = 1;       // Raft server ID of the joining node
+    string raft_address = 2;  // host:port of the joining node's Raft transport
+}
+
+message AddClusterMemberResponse {
+    bool success = 1;
+    string error = 2;
+    string leader_hint = 3;           // Raft address of the leader, when not leader
+    string leader_grpc_address = 4;   // gRPC address of the leader, when known
+    repeated string peers = 5;        // resulting membership as id=address
+}
+
+message RemoveClusterMemberRequest {
+    string node_id = 1;
+}
+
+message RemoveClusterMemberResponse {
+    bool success = 1;
+    string error = 2;
+    string leader_hint = 3;
+    string leader_grpc_address = 4;
+    repeated string peers = 5;
+}
