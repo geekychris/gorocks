@@ -26,3 +26,13 @@ func TestGetDBRefusesUnsafeNames(t *testing.T) {
 		t.Errorf("database directory created outside baseDir")
 	}
 }
+
+func TestGetDBAcceptsValidNames(t *testing.T) {
+	m := NewDBManager(t.TempDir())
+	defer m.Close()
+	for _, name := range []string{"users", "my-db_1", "A9"} {
+		if _, err := m.GetDB(name); err != nil {
+			t.Errorf("GetDB(%q) = %v; want success", name, err)
+		}
+	}
+}

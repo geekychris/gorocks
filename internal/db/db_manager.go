@@ -2,10 +2,26 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"sync"
 )
+
+// ErrInvalidDBName is returned for database names that are not made solely of
+// letters, digits, '_' and '-' (e.g. names containing path separators or "..").
+var ErrInvalidDBName = errors.New("invalid database name")
+
+var dbNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// ValidateDBName reports whether name is a safe database name.
+func ValidateDBName(name string) error {
+	if !dbNamePattern.MatchString(name) {
+		return fmt.Errorf("%w: %q must match %s", ErrInvalidDBName, name, dbNamePattern)
+	}
+	return nil
+}
 
 // DBManager manages multiple RocksDB instances
 type DBManager struct {
@@ -38,6 +54,9 @@ func NewDBManager(baseDir string) *DBManager {
 func (m *DBManager) GetDB(name string) (*RocksDB, error) {
 	if name == "" {
 		return nil, fmt.Errorf("database name cannot be empty")
+	}
+	if err := ValidateDBName(name); err != nil {
+		return nil, err
 	}
 
 	m.mu.RLock()
